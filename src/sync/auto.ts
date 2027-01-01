@@ -3,14 +3,20 @@
 import { storage } from '../storage/index';
 import { autoSyncOn, isConfigured, loadR2 } from './config';
 
-/** Syncs one book's position and notes; true when a newer position came down from the bucket. Gives up after `timeoutMs`. */
-export async function syncBookQuietly(id: string, timeoutMs: number): Promise<boolean> {
+/**
+ * Syncs one book's position and notes; true when a newer position came down from the bucket. Stops waiting after
+ * `timeoutMs`; the sync itself goes on, and `late` is called if it then brings a newer position.
+ */
+export async function syncBookQuietly(id: string, timeoutMs: number, late?: () => void): Promise<boolean> {
   const cfg = loadR2();
   if (!isConfigured(cfg) || !autoSyncOn()) return false;
   try {
     const { syncBookState } = await import('./r2');
-    const give = new Promise<never>((_, reject) => setTimeout(reject, timeoutMs));
-    return (await Promise.race([syncBookState(cfg, storage, id), give])).pulledProgress;
+    const sync = syncBookState(cfg, storage, id);
+    let gaveUp = false;
+    const give = new Promise<never>((_, reject) => setTimeout(() => reject((gaveUp = true)), timeoutMs));
+    sync.then((r) => { if (gaveUp && r.pulledProgress) late?.(); }, () => {});
+    return (await Promise.race([sync, give])).pulledProgress;
   } catch {
     return false;
   }

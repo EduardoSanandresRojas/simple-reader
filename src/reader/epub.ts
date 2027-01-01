@@ -1,15 +1,18 @@
 import '../vendor/foliate-js/view.js';
 import { HIGHLIGHT_FILL, SEARCH_FILL, highlightStyle } from '../annotations/paint';
 import type { Annotation, OpenBookOptions, ReaderHandle, ReaderSettings, SearchHit, TextSelection, TocItem } from '../types';
-import { collapse } from '../vendor/foliate-js/epubcfi.js';
+import { collapse, parse, toRange } from '../vendor/foliate-js/epubcfi.js';
 import { Overlayer } from '../vendor/foliate-js/overlayer.js';
+import { FURIGANA_EVENT } from '../lookup/script';
 import { loadEpub } from './epub-book';
 import { centerImagePage } from './image-page';
 import { pageLayout } from './page-layout';
-import { readSelection, replayable } from './selection';
+import { readSelection, replayable, withoutReadings } from './selection';
 import { installWordSelect } from './word-select';
 import { designedVertical, turnVerticalSpacing } from './vertical-design';
 import { epubCss } from './theme';
+
+const squash = (s: string) => s.replace(/\s+/g, '');
 
 const toToc = (items: any[] = []): TocItem[] =>
   items.map((i) => ({ label: i.label, href: i.href, ...(i.subitems?.length ? { children: toToc(i.subitems) } : {}) }));
@@ -57,10 +60,11 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   container.append(view);
 
   const selects = replayable<TextSelection>();
-  const relocates = replayable<{ location: string; fraction: number; label?: string }>();
+  const relocates = replayable<{ location: string; fraction: number; label?: string; reflow?: boolean }>();
   let clicks: (id: string, rect: TextSelection['rect']) => void = () => {};
   let wanted = new Map<string, Annotation>(); // what should be painted, by id
   let current: { cfi: string; range?: Range; label?: string } | undefined;
+  let place: string | undefined; // the start of the page the user last went to, whatever re-laid it out since
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing = opts.settings.writing;
   // Page turns, jumps and the re-load after a writing change run one after another: foliate loses its place
@@ -93,7 +97,38 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   resizes.observe(container);
   setHighlightStyle(view, opts.settings);
 
-  const paint = (a: Annotation) => view.addAnnotation({ ...a, value: a.location }).catch(() => {}); // a CFI that no longer resolves is skipped
+  const contentsOf = (match: (c: any) => boolean) => view.renderer.getContents().find(match);
+  const paint = async (a: Annotation) => {
+    try {
+      await view.addAnnotation({ ...a, value: a.location });
+      const old = oldRange(a);
+      if (old) old.overlayer.add(a.location, old.range, Overlayer.highlight, { color: HIGHLIGHT_FILL[a.color] });
+    } catch {
+      /* a CFI that no longer resolves is skipped */
+    }
+  };
+  /**
+   * Highlights saved before CFIs ignored the added furigana point into it. They are found again while the same readings are
+   * shown, and only if the text there is the one that was highlighted.
+   */
+  function oldRange(a: Annotation): { overlayer: any; range: Range } | undefined {
+    const { index, anchor } = view.resolveNavigation(a.location);
+    const shown = contentsOf((c) => c.index === index && c.overlayer);
+    if (!shown?.doc.querySelector('[data-sr-furi]')) return undefined;
+    const matches = (find: () => Range) => {
+      try {
+        const range = find();
+        return squash(withoutReadings(range, range.toString())) === squash(a.text) ? range : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    if (matches(() => anchor(shown.doc))) return undefined;
+    const parts: any = parse(a.location);
+    (parts.parent ?? parts).shift();
+    const range = matches(() => toRange(shown.doc, parts, null as any));
+    return range && { overlayer: shown.overlayer, range };
+  }
   view.addEventListener('draw-annotation', ({ detail: { draw, annotation } }: CustomEvent) =>
     draw(Overlayer.highlight, { color: HIGHLIGHT_FILL[annotation.color as Annotation['color']] }));
   // A section just got its overlay: paint what belongs to it.
@@ -118,6 +153,14 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
     // Before anyone sees the document: a vertical book read horizontally needs its spacing turned (vertical-design.ts).
     if (writing === 'horizontal' && verticalBook) turnVerticalSpacing(doc);
     centerImagePage(doc);
+    // The ranges foliate holds point into text nodes that are gone: draw the highlights again and go back to the page.
+    doc.addEventListener(FURIGANA_EVENT, () => {
+      for (const a of wanted.values()) if (view.resolveNavigation(a.location)?.index === index) void paint(a);
+      void serial(async () => {
+        const target = place && contentsOf((c) => c.doc === doc) && view.resolveNavigation(place);
+        if (target?.index === index) await view.renderer.reanchor?.(target.anchor(doc));
+      }).catch(() => {});
+    });
     opts.onDocLoad?.(doc);
     installWordSelect(doc, (e) => !!view.renderer.getContents().find((c: any) => c.doc === doc)?.overlayer?.hitTest(e)[0]);
     // Debounced so the popup waits for the drag/handles to settle instead of firing per character.
@@ -156,7 +199,9 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   }
   view.addEventListener('relocate', ({ detail: d }: CustomEvent) => {
     current = { cfi: d.cfi, range: d.range, label: d.tocItem?.label };
-    relocates.emit({ location: d.cfi, fraction: d.fraction, label: d.tocItem?.label });
+    const reflow = d.reason === 'anchor';
+    if (!reflow) place = collapse(d.cfi);
+    relocates.emit({ location: d.cfi, fraction: d.fraction, label: d.tocItem?.label, reflow });
   });
 
   await view.init({ lastLocation: opts.location, showTextStart: false });

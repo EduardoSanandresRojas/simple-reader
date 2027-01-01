@@ -1,5 +1,6 @@
 // Page-side helpers for run.mjs. Exposes the real modules on window.sr; the assertions live in run.mjs.
 import * as annotations from '../../annotations/model';
+import { applyFurigana, setDictBase } from '../../lookup/index';
 import { openBook } from '../index';
 import { readSelection } from '../selection';
 import * as mangaNav from '../manga-nav';
@@ -9,6 +10,8 @@ import { opfsStorage } from '../../storage/opfs';
 import type { BookFormat, ReaderHandle, TextSelection, ViewSettings } from '../../types';
 import { openComicArchive } from '../comic-archive';
 import { storeRar5 } from '../fixtures/store-rar';
+
+setDictBase('/dict/');
 
 const LIGHT: ViewSettings = { theme: 'light', fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, webtoon: false, writing: 'book' };
 
@@ -133,6 +136,7 @@ function selectAcrossRuby() {
 }
 
 (window as any).sr = {
+  applyFurigana,
   selectAcrossRuby,
   annotations,
   mangaNav,

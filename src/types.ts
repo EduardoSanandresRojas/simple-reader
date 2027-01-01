@@ -58,6 +58,7 @@ export interface Progress {
   location: string;
   /** 0..1, for the progress bar. */
   fraction: number;
+  /** When the user last moved, not when the book was opened: sync keeps the newest position. */
   updatedAt: number;
 }
 
@@ -66,6 +67,8 @@ export interface Storage {
   read(path: string): Promise<Uint8Array | null>;
   write(path: string, data: Uint8Array | string): Promise<void>;
   remove(path: string): Promise<void>;
+  /** Bytes in the file; 0 when it is missing. */
+  size(path: string): Promise<number>;
   /** Paths under `prefix`, full paths. */
   list(prefix: string): Promise<string[]>;
 }
@@ -135,7 +138,8 @@ export interface ReaderHandle {
   /** Returns a promise when the change re-loads the book's section (EPUB writing direction), which settles once it is shown again. */
   setSettings(settings: ViewSettings): void | Promise<void>;
   onSelect(cb: (sel: TextSelection) => void): void;
-  onRelocate(cb: (p: { location: string; fraction: number; label?: string }) => void): void;
+  /** `reflow`: the text was laid out again (resize, font, furigana) and the user did not move. */
+  onRelocate(cb: (p: { location: string; fraction: number; label?: string; reflow?: boolean }) => void): void;
   /** Draws the highlights and notes of `items` (not bookmarks) on every section, now and as sections load; removes the ones no longer listed. PDFs draw the current page's. */
   setAnnotations(items: Annotation[]): void;
   /** The user tapped a drawn highlight; `rect` is its box in the host viewport. */

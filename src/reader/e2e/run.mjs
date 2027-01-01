@@ -14,7 +14,7 @@ const pw = await loadPlaywright();
 if (!pw) throw new Error('Playwright not found: set PLAYWRIGHT_DIR');
 const { createServer } = await import(pathToFileURL(join(repo, 'node_modules/vite/dist/node/index.js')).href);
 
-const server = await createServer({ root: repo, logLevel: 'error', optimizeDeps: { include: ['pdfjs-dist'] } });
+const server = await createServer({ root: repo, logLevel: 'error', optimizeDeps: { include: ['pdfjs-dist', 'kuroshiro', 'kuromoji/build/kuromoji.js'] } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await launchChromium(pw);
@@ -108,6 +108,25 @@ await test('OPFS contract: files survive a page reload', async () => {
   await page.reload();
   await page.waitForFunction(() => window.srReady);
   assert.deepEqual(await ev((ns) => sr.opfsStorage().read(`${ns}/keep.bin`).then((b) => [...b]), ns), [0, 255, 7]);
+});
+
+await test('OPFS: a write that does not fit leaves no empty file, and keeps the old content of an existing one', async () => {
+  const cdp = await context.newCDPSession(page);
+  const origin = new URL(base).origin;
+  const ns = `quota-${Date.now()}`;
+  await ev((ns) => sr.opfsStorage().write(`${ns}/old.bin`, 'old'), ns);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 200_000 });
+  try {
+    const out = await ev(async (ns) => {
+      const fs = sr.opfsStorage();
+      const errors = [];
+      for (const n of ['new.bin', 'old.bin']) await fs.write(`${ns}/${n}`, new Uint8Array(3e6)).catch((e) => errors.push(e.name));
+      return { errors, files: await fs.list(`${ns}/`), old: new TextDecoder().decode(await fs.read(`${ns}/old.bin`)) };
+    }, ns);
+    assert.deepEqual(out, { errors: ['QuotaExceededError', 'QuotaExceededError'], files: [`${ns}/old.bin`], old: 'old' });
+  } finally {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  }
 });
 
 // ---- Library on the real OPFS --------------------------------------------------------------------------------
@@ -457,6 +476,131 @@ await test('epub: a selection carries its CFI range, and an annotation at that l
   assert.equal(rest.length, 0);
   assert.equal(one.fill, '#6fdc8c');
   assert.ok(paintedAround(one.boxes, await ev(() => sr.rectOf(session, 'keeper'))), JSON.stringify(one.boxes));
+});
+
+// ---- Furigana replaces the page's text nodes: positions and highlights must not notice ---------------------------
+const furigana = (mode) => ev((m) => sr.applyFurigana(session.docs.at(-1), m), mode);
+/** Four characters of several text nodes: the CFI made in this mode, and what `cfis` of another mode resolve to here. */
+const fourChars = () => ev(() => {
+  const view = document.querySelector('foliate-view');
+  const { doc, index } = view.renderer.getContents()[0];
+  const walker = doc.createTreeWalker(doc.body, 4);
+  const out = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.data.trim().length < 2 || n.parentElement.closest('rt')) continue;
+    const range = doc.createRange();
+    const at = n.data.search(/\S/);
+    range.setStart(n, at);
+    range.setEnd(n, at + 2);
+    out.push({ text: range.toString(), cfi: view.getCFI(index, range) });
+  }
+  return out;
+});
+const resolved = (cfis) => ev((cfis) => {
+  const view = document.querySelector('foliate-view');
+  const { doc } = view.renderer.getContents()[0];
+  return cfis.map((cfi) => {
+    const box = doc.createElement('div');
+    box.append(view.resolveCFI(cfi).anchor(doc).cloneContents());
+    box.querySelectorAll('rt').forEach((rt) => rt.remove());
+    return box.textContent;
+  });
+}, cfis);
+
+await test('epub: a CFI made with furigana, romaji or neither finds the same text in every mode', async () => {
+  await open('book-ja.epub');
+  const made = [];
+  for (const mode of ['off', 'furigana', 'romaji']) {
+    await furigana(mode);
+    made.push(...(await fourChars()));
+  }
+  assert.ok(made.length > 30, `${made.length} places`);
+  for (const mode of ['off', 'furigana', 'romaji']) {
+    await furigana(mode);
+    assert.deepEqual(await resolved(made.map((m) => m.cfi)), made.map((m) => m.text), mode);
+  }
+});
+
+await test('epub: a range that ends on the added elements or inside a reading becomes a place in the text', async () => {
+  await open('book-ja.epub');
+  await furigana('furigana');
+  const out = await ev(() => {
+    const view = document.querySelector('foliate-view');
+    const { doc, index } = view.renderer.getContents()[0];
+    const ruby = doc.querySelector('[data-sr-furi] ruby');
+    const [base, rt] = ruby.childNodes;
+    const cfi = (a, i, b, j) => {
+      const r = doc.createRange();
+      r.setStart(a, i);
+      r.setEnd(b, j);
+      return view.getCFI(index, r);
+    };
+    return { plain: cfi(base, 0, base, base.length), others: [cfi(ruby, 0, ruby, 1), cfi(ruby, 0, ruby, 2), cfi(rt.firstChild, 1, rt.firstChild, 2), cfi(ruby.parentNode, 0, rt, 0)] };
+  });
+  for (const other of out.others) assert.equal(other, out.plain);
+});
+
+await test('epub: highlights stay drawn and the page stays put when furigana comes and goes', async () => {
+  await open('book-ja.epub');
+  for (let i = 0; i < 2; i++) await nav('next');
+  const start = (await last()).location;
+  const onPage = () => ev((cfi) => {
+    const view = document.querySelector('foliate-view');
+    const { doc } = view.renderer.getContents()[0];
+    const r = view.resolveCFI(cfi).anchor(doc);
+    if (r.startContainer.nodeType === 1) r.setStart(doc.createTreeWalker(r.startContainer, 4).nextNode(), 0);
+    r.setEnd(r.startContainer, r.startOffset + 1);
+    const b = r.getBoundingClientRect();
+    const f = doc.defaultView.frameElement.getBoundingClientRect();
+    const h = document.getElementById('host').getBoundingClientRect();
+    return b.width > 0 && b.left + f.left >= h.left && b.right + f.left <= h.right;
+  }, start);
+  const marks = await ev(() => {
+    const view = document.querySelector('foliate-view');
+    const { doc, index } = view.renderer.getContents()[0];
+    const at = view.lastLocation.range;
+    const walker = doc.createTreeWalker(doc.body, 4);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.data.search(/\p{Script=Han}/u);
+      if (i < 0 || at.comparePoint(n, i) !== 0) continue;
+      const r = doc.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + 1);
+      return { location: view.getCFI(index, r), text: r.toString() };
+    }
+  });
+  await setAnnotations([note(marks.location, marks.text)]);
+  const drawn = () => ev(() => window.gs().reduce((n, g) => n + [...g.querySelectorAll('rect')].filter((r) => +r.getAttribute('width') > 3).length, 0));
+  await waitPainted(1);
+  assert.ok((await drawn()) > 0, 'drawn before');
+  for (const mode of ['furigana', 'romaji', 'off']) {
+    const n = await ev(() => session.relocs.length);
+    await furigana(mode);
+    await ev((n) => sr.waitFor(() => session.relocs.length > n, 'the page to settle'), n);
+    await page.waitForTimeout(300);
+    assert.ok((await drawn()) > 0, `drawn with ${mode}`);
+    assert.ok(await onPage(), `the first word is still on the page with ${mode}`);
+    assert.equal(await ev((n) => session.relocs.slice(n).every((r) => r.reflow), n), true, `${mode} is not reported as a move`);
+  }
+  assert.equal((await nav('next')).reflow, false, 'a page turn is a move');
+});
+
+await test('epub: a highlight saved by an older version inside the furigana is still drawn with the same readings', async () => {
+  await open('book-ja.epub');
+  await furigana('furigana');
+  const old = await ev(async () => {
+    const CFI = await import('/src/vendor/foliate-js/epubcfi.js');
+    const view = document.querySelector('foliate-view');
+    const { doc, index } = view.renderer.getContents()[0];
+    const base = doc.querySelectorAll('[data-sr-furi] ruby')[1].firstChild;
+    const r = doc.createRange();
+    r.selectNodeContents(base);
+    const section = view.getCFI(index, null);
+    return { location: CFI.joinIndir(section, CFI.fromRange(r, null)), text: base.data, x: base.parentElement.getBoundingClientRect().x };
+  });
+  await setAnnotations([note(old.location, old.text)]);
+  await waitPainted(1);
+  await ev((x) => sr.waitFor(() => [...window.gs()[0].querySelectorAll('rect')].some((r) => Math.abs(+r.getAttribute('x') - x) < 2), 'drawn over its word'), old.x);
 });
 
 await test('epub: setAnnotations repaints a changed colour, erases removed and deleted items, and never paints bookmarks', async () => {

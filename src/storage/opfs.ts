@@ -49,9 +49,27 @@ export function opfsStorage(): Storage {
     async write(path, data) {
       const { dirs, name } = split(path);
       const dir = (await dirAt(dirs, true))!;
-      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-      await w.write(data as FileSystemWriteChunkType);
-      await w.close();
+      const file = await dir.getFileHandle(name, { create: true });
+      try {
+        const w = await file.createWritable();
+        await w.write(data as FileSystemWriteChunkType);
+        await w.close();
+      } catch (e) {
+        // Old content survives a failed write (disk full), but a file created just now stays behind empty and would pass for a stored one.
+        await file.getFile().then((f) => (f.size ? undefined : dir.removeEntry(name))).catch(() => {});
+        throw e;
+      }
+    },
+
+    async size(path) {
+      const { dirs, name } = split(path);
+      try {
+        const dir = await dirAt(dirs, false);
+        return dir ? (await (await dir.getFileHandle(name)).getFile()).size : 0;
+      } catch (e) {
+        if (isNotFound(e)) return 0;
+        throw e;
+      }
     },
 
     async remove(path) {
@@ -85,6 +103,9 @@ export function memoryStorage(): Storage {
     },
     async write(path, data) {
       files.set(path, typeof data === 'string' ? new TextEncoder().encode(data) : data);
+    },
+    async size(path) {
+      return files.get(path)?.length ?? 0;
     },
     async remove(path) {
       files.delete(path);

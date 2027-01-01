@@ -927,6 +927,11 @@ export class Paginator extends HTMLElement {
     async scrollToAnchor(anchor, select) {
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')
     }
+    // simple-reader patch: when the text nodes of the page are replaced (furigana), the anchor range dies with them.
+    // `range` takes its place; an anchor given as a fraction is still good.
+    async reanchor(range) {
+        return this.#scrollToAnchor(typeof this.#anchor === 'number' ? this.#anchor : range)
+    }
     async #scrollToAnchor(anchor, reason = 'anchor') {
         this.#anchor = anchor
         const rects = uncollapse(anchor)?.getClientRects?.()

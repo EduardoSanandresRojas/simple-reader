@@ -7,7 +7,8 @@ import type { Annotation, AnnotationFile } from '../types';
 const j = (o: object) => JSON.stringify(o);
 const prog = (fraction: number, updatedAt: number) => j({ bookId: 'x', location: 'l', fraction, updatedAt });
 const meta = (title: string, addedAt: number) => j({ id: 'x', title, addedAt });
-const snap = (books: string[] = [], files: Record<string, string> = {}): Snapshot => ({ books, files });
+const sized = (books: string[], size = 9) => Object.fromEntries(books.map((b) => [b, size]));
+const snap = (books: string[] = [], files: Record<string, string> = {}): Snapshot => ({ books: sized(books), files });
 
 describe('books are immutable (id is the content hash)', () => {
   const cases: [string, Direction, Snapshot, Snapshot, Partial<Plan>][] = [
@@ -15,6 +16,10 @@ describe('books are immutable (id is the content hash)', () => {
     ['push: already remote -> skip', 'push', snap(['books/a.epub']), snap(['books/a.epub']), { skip: ['books/a.epub'] }],
     ['push: remote-only book is not touched', 'push', snap(), snap(['books/b.pdf']), {}],
     ['pull: missing locally -> download', 'pull', snap(), snap(['books/b.pdf']), { download: ['books/b.pdf'] }],
+    ['push: an empty copy in the bucket is repaired', 'push', snap(['books/a.epub']), { books: { 'books/a.epub': 0 }, files: {} }, { upload: ['books/a.epub'] }],
+    ['push: an empty file never goes up', 'push', { books: { 'books/a.epub': 0 }, files: {} }, snap(), { skip: ['books/a.epub'] }],
+    ['push: an empty file never replaces a good copy', 'push', { books: { 'books/a.epub': 0 }, files: {} }, snap(['books/a.epub']), { skip: ['books/a.epub'] }],
+    ['pull: an empty file on this device is repaired', 'pull', { books: { 'books/a.epub': 0 }, files: {} }, snap(['books/a.epub']), { download: ['books/a.epub'] }],
     ['pull: local-only book is not touched', 'pull', snap(['books/a.epub']), snap(), {}],
   ];
   it.each(cases)('%s', (_n, dir, local, remote, want) => {
@@ -110,7 +115,7 @@ describe('stamp', () => {
 function apply(dir: Direction, plan: Plan, local: Snapshot, remote: Snapshot) {
   const [src, dst] = dir === 'push' ? [local, remote] : [remote, local];
   for (const p of dir === 'push' ? plan.upload : plan.download) {
-    if (p.startsWith('books/')) dst.books.push(p);
+    if (p.startsWith('books/')) dst.books[p] = src.books[p]!;
     else dst.files[p] = src.files[p]!;
   }
   for (const m of plan.merge) {
@@ -118,13 +123,13 @@ function apply(dir: Direction, plan: Plan, local: Snapshot, remote: Snapshot) {
     if (m.remote) remote.files[m.path] = m.text;
   }
 }
-const clone = (s: Snapshot): Snapshot => ({ books: [...s.books], files: { ...s.files } });
+const clone = (s: Snapshot): Snapshot => ({ books: { ...s.books }, files: { ...s.files } });
 /** Annotation files are compared by content, not by how they were formatted. */
 const normFile = (p: string, text: string) => {
   const f = p.startsWith('annotations/') ? parseAnnotationFile(text) : undefined;
   return f ? j(mergeAnnotationFiles(f, f)) : text;
 };
-const canon = (s: Snapshot) => j({ b: [...s.books].sort(), f: Object.entries(s.files).map(([p, t]) => [p, normFile(p, t)]).sort() });
+const canon = (s: Snapshot) => j({ b: Object.entries(s.books).sort(), f: Object.entries(s.files).map(([p, t]) => [p, normFile(p, t)]).sort() });
 
 // small deterministic generator so failures are reproducible
 function rng(seed: number) {
@@ -140,7 +145,7 @@ function randomAnnotations(r: () => number, bookId: string): string {
 }
 function randomSnap(r: () => number): Snapshot {
   const s = snap();
-  for (const b of ['books/a.epub', 'books/b.pdf', 'books/c.epub']) if (r() < 0.5) s.books.push(b);
+  for (const b of ['books/a.epub', 'books/b.pdf', 'books/c.epub']) if (r() < 0.5) s.books[b] = 9;
   for (const id of ['x', 'y']) {
     if (r() < 0.6) s.files[`annotations/${id}.json`] = randomAnnotations(r, id);
     if (r() < 0.7) s.files[`progress/${id}.json`] = prog(Math.floor(r() * 4) / 4, 1 + Math.floor(r() * 4));
@@ -173,7 +178,7 @@ describe('two devices converge and never lose data', () => {
       const remote = clone(r0);
       apply('push', planSync('push', local, remote), local, remote);
       apply('pull', planSync('pull', local, remote), local, remote);
-      for (const b of [...l0.books, ...r0.books]) expect(local.books).toContain(b);
+      for (const b of Object.keys({ ...l0.books, ...r0.books })) expect(Object.keys(local.books)).toContain(b);
       for (const p of new Set([...Object.keys(l0.files), ...Object.keys(r0.files)])) {
         expect(local.files[p], p).toBeDefined(); // nothing deleted
         if (p !== 'settings.json' && !p.startsWith('annotations/')) expect(stamp(local.files[p]!) ?? -1, p).toBe(newestStamp(p, l0, r0));
@@ -185,8 +190,8 @@ describe('two devices converge and never lose data', () => {
     for (const [l, rm] of worlds) {
       const up = planSync('push', l, rm);
       const down = planSync('pull', l, rm);
-      for (const p of [...up.upload, ...up.skip].filter((q) => !q.startsWith('annotations/'))) expect(p.startsWith('books/') ? l.books : Object.keys(l.files)).toContain(p);
-      for (const p of [...down.download, ...down.skip].filter((q) => !q.startsWith('annotations/'))) expect(p.startsWith('books/') ? rm.books : Object.keys(rm.files)).toContain(p);
+      for (const p of [...up.upload, ...up.skip].filter((q) => !q.startsWith('annotations/'))) expect(p.startsWith('books/') ? Object.keys(l.books) : Object.keys(l.files)).toContain(p);
+      for (const p of [...down.download, ...down.skip].filter((q) => !q.startsWith('annotations/'))) expect(p.startsWith('books/') ? Object.keys(rm.books) : Object.keys(rm.files)).toContain(p);
     }
   });
 });

@@ -188,6 +188,30 @@ export const compare = (a, b) => {
 const isTextNode = ({ nodeType }) => nodeType === 3 || nodeType === 4
 const isElementNode = ({ nodeType }) => nodeType === 1
 
+// simple-reader patch: CFIs do not see the <ruby> added by lookup/furigana.ts, so a position is the same with readings
+// shown or hidden. Each added <span data-sr-furi> holds text and <ruby>text<rt>reading</rt></ruby>, in place of one text node.
+const addedSpan = node => (isElementNode(node) ? node : node.parentElement)?.closest?.('[data-sr-furi]')
+const withoutFurigana = node => !isElementNode(node) || !addedSpan(node) ? NodeFilter.FILTER_ACCEPT
+    : node.localName === 'rt' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+
+// a range may start or end on the added elements or inside a reading: move it to the book's own text
+const toBookText = (node, offset, isStart) => {
+    const span = addedSpan(node)
+    if (!span) return [node, offset]
+    const reading = (isElementNode(node) ? node : node.parentElement).closest('rt')
+    if (reading) {
+        const base = reading.parentNode.firstChild
+        return [base, isStart ? 0 : base.length]
+    }
+    if (isTextNode(node)) return [node, offset]
+    const point = node.ownerDocument.createRange()
+    point.setStart(node, offset)
+    point.collapse(true)
+    const texts = [...span.childNodes].map(n => isTextNode(n) ? n : n.firstChild)
+    const next = texts.find(n => point.comparePoint(n, 0) >= 0)
+    return next ? [next, 0] : [texts.at(-1), texts.at(-1).length]
+}
+
 const getChildNodes = (node, filter) => {
     const nodes = Array.from(node.childNodes)
         // "content other than element and character data is ignored"
@@ -231,7 +255,7 @@ const indexChildNodes = (node, filter) => {
     return nodes
 }
 
-const partsToNode = (node, parts, filter) => {
+const partsToNode = (node, parts, filter, isStart) => {
     const { id } = parts[parts.length - 1]
     if (id) {
         const el = node.ownerDocument.getElementById(id)
@@ -252,7 +276,9 @@ const partsToNode = (node, parts, filter) => {
     let sum = 0
     for (const n of node) {
         const { length } = n.nodeValue
-        if (sum + length >= offset) return { node: n, offset: offset - sum }
+        // simple-reader patch: a range that starts between two nodes starts in the second, or it would cover the reading of the first
+        if (sum + length > offset || sum + length === offset && !(isStart && n !== node.at(-1)))
+            return { node: n, offset: offset - sum }
         sum += length
     }
 }
@@ -285,20 +311,21 @@ const nodeToParts = (node, offset, filter) => {
         .filter(x => x.index !== -1)
 }
 
-export const fromRange = (range, filter) => {
-    const { startContainer, startOffset, endContainer, endOffset } = range
+export const fromRange = (range, filter = withoutFurigana) => {
+    const [startContainer, startOffset] = toBookText(range.startContainer, range.startOffset, true)
+    const [endContainer, endOffset] = toBookText(range.endContainer, range.endOffset, false)
     const start = nodeToParts(startContainer, startOffset, filter)
     if (range.collapsed) return toString([start])
     const end = nodeToParts(endContainer, endOffset, filter)
     return buildRange([start], [end])
 }
 
-export const toRange = (doc, parts, filter) => {
+export const toRange = (doc, parts, filter = withoutFurigana) => {
     const startParts = collapse(parts)
     const endParts = collapse(parts, true)
 
     const root = doc.documentElement
-    const start = partsToNode(root, startParts[0], filter)
+    const start = partsToNode(root, startParts[0], filter, true)
     const end = partsToNode(root, endParts[0], filter)
 
     const range = doc.createRange()

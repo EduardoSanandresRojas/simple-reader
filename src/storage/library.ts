@@ -58,6 +58,9 @@ export function createLibrary(fs: Storage, clock: () => number = Date.now) {
     const series = opts.series?.trim() || undefined;
     const existing = await getMeta(id);
     if (existing) {
+      // The file can be missing or cut short (an interrupted restore): adding the book again repairs it.
+      const path = `books/${id}.${existing.format}`;
+      if ((await fs.size(path)) !== buf.byteLength) await fs.write(path, new Uint8Array(buf));
       if (!series || series === existing.series) return existing;
       const updated: BookMeta = { ...existing, series, updatedAt: clock() };
       await writeJson(`meta/${id}.json`, updated);

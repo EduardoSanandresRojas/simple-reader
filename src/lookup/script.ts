@@ -27,3 +27,6 @@ export function guessLatinLang(text: string, context = ''): 'en' | 'es' | undefi
 export function cleanSelection(text: string): string {
   return text.replace(/\s+/g, ' ').replace(/^[\s"'“”‘’«»¿¡(\[「『（]+|[\s"'“”‘’«»?!.,;:)\]」』）、。]+$/gu, '').trim();
 }
+
+/** Fired on a document once adding or removing furigana has replaced its text nodes: ranges into the old ones are dead. */
+export const FURIGANA_EVENT = 'sr-furigana';

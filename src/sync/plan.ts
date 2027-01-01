@@ -3,7 +3,8 @@ import { parseAnnotationFile } from './annotations';
 
 // Pure sync domain: decides what to copy where. No I/O, no fetch, no storage.
 // Rules (see plan.test.ts):
-//  - Books are immutable (id = content hash): copy only if the key is missing on the target.
+//  - Books are immutable (id = content hash): copy only if the target lacks the key or holds fewer bytes (a write that
+//    failed half way). An empty file is no book, so it is never copied.
 //  - Small JSON files: newest updatedAt (else addedAt) wins; equal content is skipped.
 //  - annotations/<bookId>.json is the exception: both copies are MERGED per annotation (./annotations.ts)
 //    and the result is written to whichever side differs, whatever the direction.
@@ -11,8 +12,8 @@ import { parseAnnotationFile } from './annotations';
 
 /** What one side (this device, or the bucket) holds. `files` maps path -> JSON text. */
 export interface Snapshot {
-  /** Paths under books/. Content is never needed to decide. */
-  books: string[];
+  /** Paths under books/ -> size in bytes. Content is never needed to decide. */
+  books: Record<string, number>;
   /** meta/*.json, progress/*.json, settings.json -> their text. */
   files: Record<string, string>;
 }
@@ -77,8 +78,7 @@ export function planSync(direction: Direction, local: Snapshot, remote: Snapshot
   const copy: string[] = [];
   const skip: string[] = [];
   const merge: Merge[] = [];
-  const have = new Set(dst.books);
-  for (const p of src.books) (have.has(p) ? skip : copy).push(p);
+  for (const [p, size] of Object.entries(src.books)) (size > (dst.books[p] ?? 0) ? copy : skip).push(p);
   for (const p of new Set([...Object.keys(local.files), ...Object.keys(remote.files)].filter(isAnnotationPath))) {
     const m = planAnnotations(p, local.files[p], remote.files[p]);
     if (m) merge.push(m);

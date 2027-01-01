@@ -1,4 +1,4 @@
-// "Continue reading": the books opened most recently. Pure, no DOM.
+// "Continue reading": the books opened most recently.
 import type { BookMeta } from '../types';
 
 export const RECENT_LIMIT = 8;
@@ -9,4 +9,26 @@ export function recentBooks<T extends BookMeta>(books: readonly T[], opened: Rea
     .filter((b) => opened.has(b.id))
     .sort((a, b) => opened.get(b.id)! - opened.get(a.id)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, limit);
+}
+
+/**
+ * When each book was last opened on this device. It is not part of the synced position: opening a book does not make its
+ * position newer than the one another device saved.
+ */
+const OPENED = 'sr.opened';
+
+export function openedTimes(): Record<string, number> {
+  try {
+    return (JSON.parse(localStorage.getItem(OPENED) ?? '{}') as Record<string, number> | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function markOpened(id: string): void {
+  try {
+    localStorage.setItem(OPENED, JSON.stringify({ ...openedTimes(), [id]: Date.now() }));
+  } catch {
+    /* storage is full: the book is just not moved up in "Continue reading" */
+  }
 }

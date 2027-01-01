@@ -1,6 +1,7 @@
 import { bookmarkOn, createAnnotation, editAnnotation, mergeAnnotationFiles, previewText, putAnnotation, removeAnnotation, upsertMark } from '../annotations';
 import type { Annotation, BookMeta, HighlightColor, Progress, ReaderHandle, ReaderSettings, TextDirection, TextSelection, TocItem, ViewSettings } from '../types';
 import { takePendingFind } from '../library/pending-find';
+import { markOpened } from '../library/recent';
 import { syncBookQuietly } from '../sync/auto';
 import { FINISHED, nextVolume } from '../library/volumes';
 import { getAnnotations, getBookBlob, getProgress, listBooks, saveAnnotations, saveProgress, setWriting } from '../storage/library';
@@ -31,6 +32,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   let writing: Promise<unknown> = Promise.resolve(); // saves run one after the other
   let disposed = false;
   let dragging = false;
+  let moved = false; // the user has gone somewhere since the book opened
 
   // --- annotations ---
   function clearSelection() {
@@ -305,9 +307,18 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   }
 
   // --- open ---
+  /** The bucket answered after the book had opened: go to the newer position, unless the user is already reading on. */
+  let late = false;
+  async function catchUp() {
+    late = true;
+    const saved = handle && !moved ? await getProgress(book.id).catch(() => null) : null;
+    if (!saved || disposed || moved) return;
+    await handle!.goTo(saved.location);
+    toast('Continuing where you stopped on another device.');
+  }
   void (async () => {
     try {
-      if (await syncBookQuietly(book.id, OPEN_SYNC_MS)) toast('Continuing where you stopped on another device.');
+      if (await syncBookQuietly(book.id, OPEN_SYNC_MS, () => void catchUp().catch(() => {}))) toast('Continuing where you stopped on another device.');
       if (disposed) return;
       const [{ openBook }, blob, saved, notes, library] = await Promise.all([
         import('../reader/index'),
@@ -327,6 +338,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
       });
       if (disposed) return opened.destroy();
       handle = opened;
+      markOpened(book.id);
       loading.remove();
       items = notes.items;
       opened.setAnnotations(items);
@@ -335,6 +347,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
         if (a) popup.showAnnotation(a, rect);
       });
       opened.onSelect((sel) => popup.show(sel)); // readSelection leaves the furigana readings out
+      let firstLocation: string | undefined;
       let lastLocation = '';
       opened.onRelocate((p) => {
         drawEdges(); // a new section may turn the other way (vertical text)
@@ -345,9 +358,12 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
         bookmarkBtn.disabled = false;
         showBookmarkState();
         if (!dragging) showFraction(p.fraction);
-        persist({ bookId: book.id, location: p.location, fraction: p.fraction, updatedAt: Date.now() });
+        // Opening a book or resizing the window is not reading: stamping it "now" would beat a newer position from another device.
+        firstLocation ??= p.location;
+        if (!p.reflow && (moved ||= p.location !== firstLocation)) persist({ bookId: book.id, location: p.location, fraction: p.fraction, updatedAt: Date.now() });
         if (p.fraction >= FINISHED) offerNext();
       });
+      if (late) void catchUp().catch(() => {});
       slider.disabled = false;
       if (searchBtn) searchBtn.disabled = false;
       if (findQuery) searchPanel.open(findQuery);
