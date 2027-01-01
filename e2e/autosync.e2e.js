@@ -117,13 +117,17 @@ async (page, ctx = {}) => {
 
   await step('a book opened while the bucket is slow jumps to the newer position once it arrives', async () => {
     await putLocal({ ...savedAt('4'), updatedAt: Date.now() - 2 * DAY });
-    store.set(`progress/${id}.json`, Buffer.from(JSON.stringify({ ...savedAt('50'), updatedAt: Date.now() - DAY })));
+    const remote = JSON.stringify({ ...savedAt('50'), updatedAt: Date.now() - DAY });
+    store.set(`progress/${id}.json`, Buffer.from(remote));
     delay = 2000;
     await openComic();
     const before = await chapter();
     await until(async () => /^(49|50|51) \/ 60$/.test(await chapter()), 'the jump to the newer position');
     delay = 0;
+    await sleep(1000); // past the save debounce
     await leave();
+    await sleep(1000);
+    ok(store.get(`progress/${id}.json`).toString() === remote, 'the jump was saved as reading: ' + store.get(`progress/${id}.json`));
     ok(/^[345] \/ 60$/.test(before), 'expected to open at the old position, got ' + before);
   });
 

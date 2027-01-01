@@ -309,10 +309,13 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   // --- open ---
   /** The bucket answered after the book had opened: go to the newer position, unless the user is already reading on. */
   let late = false;
+  let firstLocation: string | undefined;
+  let lastLocation = '';
   async function catchUp() {
     late = true;
     const saved = handle && !moved ? await getProgress(book.id).catch(() => null) : null;
     if (!saved || disposed || moved) return;
+    if (saved.location !== lastLocation) firstLocation = undefined; // the jump is not reading either: where it lands is the new start
     await handle!.goTo(saved.location);
     toast('Continuing where you stopped on another device.');
   }
@@ -347,8 +350,6 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
         if (a) popup.showAnnotation(a, rect);
       });
       opened.onSelect((sel) => popup.show(sel)); // readSelection leaves the furigana readings out
-      let firstLocation: string | undefined;
-      let lastLocation = '';
       opened.onRelocate((p) => {
         drawEdges(); // a new section may turn the other way (vertical text)
         if (p.location !== lastLocation) popup.hide(); // the reader may repeat a relocate without moving
