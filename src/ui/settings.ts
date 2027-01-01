@@ -43,7 +43,7 @@ export function createSettings(
     h('button', { type: 'button', onclick: () => app.update({ furigana: m }) }, name),
   );
   const rtlBox = h('input', { type: 'checkbox', onchange: (e: Event) => app.update({ rtl: (e.target as HTMLInputElement).checked }) });
-  const rtlLabel = h('label', {}, rtlBox, ' Right to left');
+  const rtlLabel = h('label', { class: 'check' }, rtlBox, 'Right to left');
   const webtoonBox = h('input', { type: 'checkbox', onchange: (e: Event) => app.update({ webtoon: (e.target as HTMLInputElement).checked }) });
   const writingBtns = WRITINGS.map(([w, name]) =>
     h('button', { type: 'button', onclick: () => opts.writing?.onChange(w) }, name),
@@ -126,7 +126,7 @@ export function createSettings(
       layoutSection,
       h('section', { hidden: !opts.comic }, h('h3', {}, 'Comics'),
         rtlLabel,
-        h('label', {}, webtoonBox, ' Vertical scroll (webtoon)')),
+        h('label', { class: 'check' }, webtoonBox, 'Vertical scroll (webtoon)')),
       h('section', { hidden: !opts.writing }, h('h3', {}, 'Text direction'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Text direction' }, ...writingBtns),
         h('p', { class: 'note' }, 'Applies to this book only. Vertical books keep their direction unless you choose horizontal.')),
@@ -137,7 +137,7 @@ export function createSettings(
         h('div', { class: 'fields' },
           field('accountId', 'Account ID'), field('bucket', 'Bucket'),
           field('accessKeyId', 'Access key ID'), field('secretAccessKey', 'Secret access key', 'password')),
-        h('label', {}, autoBox, ' Sync reading position and notes automatically'),
+        h('label', { class: 'check' }, autoBox, 'Sync reading position and notes automatically'),
         h('p', { class: 'note' }, 'When you open and when you leave a book. Needs the four fields above.'),
         h('div', { class: 'row' }, pushBtn, pullBtn, importBtn),
         h('p', { class: 'note' }, 'Reads folders in your bucket, e.g. Series name/Vol 1.epub, and adds them as a series.'),

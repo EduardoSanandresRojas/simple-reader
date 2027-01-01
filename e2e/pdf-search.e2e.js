@@ -105,12 +105,12 @@ async (page, env = {}) => {
 
   await step('the search button is in the top bar of a PDF, and not of a comic', async () => {
     await openPdf();
-    eq(await page.locator('.bar-top').getByRole('button', { name: 'Search in book' }).count(), 1, 'PDF search buttons');
+    eq(await page.locator('.bar-top').getByRole('button', { name: 'Search in book', includeHidden: true }).count(), 1, 'PDF search buttons');
     await backToLibrary();
     await page.getByRole('button', { name: /^Open manga/ }).click();
     await page.locator('.reader').waitFor();
     await until(async () => !(await page.locator('.loading').count()), 'comic to load', 20000);
-    eq(await page.locator('.bar-top').getByRole('button', { name: 'Search in book' }).count(), 0, 'comic search buttons');
+    eq(await page.locator('.bar-top').getByRole('button', { name: 'Search in book', includeHidden: true }).count(), 0, 'comic search buttons');
     await backToLibrary();
   });
 

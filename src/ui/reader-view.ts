@@ -100,7 +100,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
     popup.hide();
     searchPanel.open();
   }
-  const notesBtn = iconButton('pencil', 'Annotations', () => {
+  const notesBtn = iconButton('note', 'Annotations', () => {
     popup.hide();
     panel.render(items);
     panel.open();
@@ -113,7 +113,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
     searchBtn,
     notesBtn,
     tocBtn,
-    iconButton('settings', 'Reading settings', settings.open));
+    iconButton('text', 'Reading settings', settings.open));
   const bottom = h('footer', { class: 'bar bar-bottom' }, h('div', { class: 'bar-meta' }, chapter, pct), slider);
 
   // Right-to-left pages (comics, vertical Japanese) turn the other way, so the left edge goes forward.
@@ -152,6 +152,11 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   }
   addEventListener('pointermove', (e) => e.pointerType === 'mouse' && showChrome(), { signal: ac.signal });
   showChrome();
+
+  // A PDF or comic page is part of this document (an EPUB's is not: see onDocLoad). Touch: a tap on the page toggles the chrome.
+  stage.addEventListener('click', (e) => {
+    if ((e as PointerEvent).pointerType !== 'mouse' && !popup.open && getSelection()?.isCollapsed !== false) toggleChrome();
+  });
 
   // --- navigation ---
   function turn(dir: -1 | 1) {

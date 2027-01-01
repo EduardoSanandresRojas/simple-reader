@@ -10,13 +10,12 @@ import { countLabel, libraryView } from '../library/view';
 import type { InstallPrompt } from '../pwa/install';
 import { excerptParts } from '../reader/search-results';
 import { addBook, cloudIds, getBookText, getProgress, listBooks, removeBook, saveProgress, setTags } from '../storage/library';
-import { coverInitial, titleHue } from './cover';
+import { titleHue } from './cover';
 import { h, icon, iconButton, sheet, toast } from './dom';
 import type { Entry } from '../library/series';
 import { isRead, withReadMark } from '../library/volumes';
 import { isConfigured, loadR2 } from '../sync/config';
 import { storage } from '../storage/index';
-import { libIcon } from './library-icons';
 import { bookLabel } from './reading';
 import { createSettings, type App } from './settings';
 import type { PickedFile } from '../native/incoming';
@@ -91,13 +90,14 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
       input.value = ''; // lets the same file be picked again
     },
   });
-  const addLabel = h('span', {}, 'Add books');
-  const addBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => input.click() }, icon('plus'), addLabel);
+  // On a phone the header shows only the icons, but the progress of adding books always stays in sight (styles.css).
+  const addLabel = h('span', { class: 'btn-label' }, 'Add books');
+  const addBtn = h('button', { class: 'btn primary', type: 'button', title: 'Add books', onclick: () => input.click() }, icon('plus'), addLabel);
   // A folder picker is made on each click rather than kept in the page, so `input[type=file]` still means the book picker.
   let folderPicker: HTMLInputElement | undefined;
-  const addFolderBtn = h('button', { class: 'btn', type: 'button', onclick: () => pickFolder() }, 'Add folder');
-  const installBtn = h('button', { class: 'btn install-btn', type: 'button', hidden: true,
-    onclick: () => void install?.prompt() }, libIcon('download'), h('span', { class: 'btn-label' }, 'Install app'));
+  const addFolderBtn = h('button', { class: 'btn', type: 'button', title: 'Add folder', onclick: () => pickFolder() }, icon('folder'), h('span', { class: 'btn-label' }, 'Add folder'));
+  const installBtn = h('button', { class: 'btn', type: 'button', hidden: true, title: 'Install app',
+    onclick: () => void install?.prompt() }, icon('download'), h('span', { class: 'btn-label' }, 'Install app'));
   const syncInstall = () => { installBtn.hidden = !install?.available(); };
   syncInstall();
   const unsubInstall = install?.subscribe(syncInstall);
@@ -116,17 +116,17 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
   const findBtn = h('button', { class: 'btn find-toggle', type: 'button', 'aria-pressed': 'false', onclick: () => toggleFinding() },
     icon('book'), 'Search inside books');
   const cloudBtn = h('button', { class: 'btn find-toggle', type: 'button', 'aria-pressed': String(showCloud), hidden: true, onclick: () => void toggleCloud() },
-    libIcon('cloud'), 'Show cloud books');
-  const sortLabel = h('label', { class: 'sort' }, sortSel);
+    icon('cloud'), 'Show cloud books');
+  const sortLabel = h('label', { class: 'sort' }, sortSel, icon('down'));
   const tools = h('div', { class: 'lib-tools', hidden: true },
-    h('label', { class: 'search' }, libIcon('search'), search), findBtn, cloudBtn, sortLabel);
+    h('label', { class: 'search' }, icon('search'), search), findBtn, cloudBtn, sortLabel);
   const chips = h('div', { class: 'tag-chips', role: 'group', 'aria-label': 'Filter by category', hidden: true });
   const count = h('p', { class: 'lib-count', role: 'status', 'aria-live': 'polite', hidden: true });
   const results = h('div', { class: 'lib-results' });
   const main = h('main', { class: 'lib-main' }, tools, chips, count, results);
   const lib = h('div', { class: 'lib' },
     h('header', { class: 'lib-head' },
-      h('div', { class: 'brand' }, h('span', { class: 'logo' }, icon('book')), h('h1', {}, 'simple-reader')),
+      h('div', { class: 'brand' }, h('img', { class: 'logo', src: 'icon.svg', alt: '' }), h('h1', {}, 'simple-reader')),
       h('div', { class: 'lib-actions' }, installBtn, addFolderBtn, addBtn, iconButton('settings', 'Settings', settings.open)),
     ),
     main,
@@ -445,17 +445,18 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     chips.replaceChildren(...counts.map(({ tag, count: n }) =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': String(selected.includes(tag)),
         onclick: () => { selected = selected.includes(tag) ? selected.filter((t) => t !== tag) : [...selected, tag]; render(); } },
-        ...(tag === FAVORITES ? [libIcon('star'), 'Favorites'] : [tag]), h('small', {}, String(n)))));
+        ...(tag === FAVORITES ? [icon('star'), 'Favorites'] : [tag]), h('small', {}, String(n)))));
     count.textContent = finding ? findStatus() : countLabel(view.shown, view.total);
 
     if (view.state === 'empty-library') {
       results.replaceChildren(
         h('section', { class: 'empty' },
           h('div', { class: 'drop' },
-            h('span', { class: 'drop-icon' }, icon('book')),
-            h('h2', {}, 'Drop EPUB, PDF, CBZ or CBR files here'),
-            h('p', {}, 'Your books stay on this device. Nothing is uploaded.'),
+            h('img', { class: 'drop-icon', src: 'icon.svg', alt: '' }),
+            h('h2', {}, 'Add your first book'),
+            h('p', {}, 'EPUB, PDF, CBZ or CBR. Your books stay on this device.'),
             h('button', { class: 'btn primary', type: 'button', onclick: () => input.click() }, 'Choose files'),
+            h('p', { class: 'hint drop-hint' }, 'You can also drop files anywhere in this window.'),
             h('p', { class: 'hint' }, 'Already have a backup? ',
               h('button', { class: 'link', type: 'button', onclick: settings.open }, 'Restore it from Settings')),
           )),
@@ -505,7 +506,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     return b.cover
       ? h('img', { src: b.cover, alt: '', loading: 'lazy' })
       : h('div', { class: 'cover-ph', style: `--h:${titleHue(b.title)}` },
-          h('span', {}, coverInitial(b.title)), h('small', {}, b.format.toUpperCase()));
+          h('span', {}, b.title), h('small', {}, b.format.toUpperCase()));
   }
 
   /** A series folder in the library: its first volume's cover, the series name, and how many volumes it has. */
@@ -518,10 +519,9 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     return h('li', { class: 'card series', 'data-series': key }, open);
   }
 
-  /** The band along the bottom of a cover: an icon and the word for where the book came from. */
-  function originStrip(origin: 'local' | 'cloud' | 'cloud-only') {
-    const [icon, word] = origin === 'local' ? (['device', 'This device'] as const) : origin === 'cloud' ? (['cloud', 'Cloud'] as const) : (['download', 'Cloud only'] as const);
-    return h('div', { class: 'card-origin', 'data-origin': origin }, libIcon(icon), word);
+  /** A label on the cover of a book that came from the cloud, or is still only there. A book added here has none: that is the normal case. */
+  function originLabel(origin: 'cloud' | 'cloud-only') {
+    return h('div', { class: 'card-origin', 'data-origin': origin }, icon(origin === 'cloud' ? 'cloud' : 'download'), origin === 'cloud' ? 'Cloud' : 'Cloud only');
   }
 
   /** A book in the grid, or (`shelf`) a lighter card on the "Continue reading" row, which has no edit buttons. */
@@ -532,37 +532,37 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     // The shelf repeats books of the grid: its name differs so each button is still one unambiguous book.
     const label = p && p.fraction > 0 ? bookLabel(b.title, p.fraction) : `Open ${b.title}`;
     const open = h('button', { class: 'card-open', type: 'button', 'aria-label': shelf ? label.replace(/^Open/, 'Continue reading') : label, onclick: () => onOpen(b.id) });
-    const fill = h('i', { style: `transform:scaleX(${p && p.fraction > 0 ? Math.min(1, p.fraction) : 0})` });
+    const started = !!p && p.fraction > 0;
+    const done = isRead(p);
+    const fav = isFavorite(b);
     const tags = cleanTags(b.tags).filter((t) => t !== FAVORITES); // the star already says it
     open.append(
-      h('div', { class: 'cover' }, coverOf(b), originStrip(cloud.has(b.id) ? 'cloud' : 'local')),
+      h('div', { class: 'cover' }, coverOf(b), ...(cloud.has(b.id) ? [originLabel('cloud')] : []), ...(fav && !shelf ? [h('span', { class: 'card-fav' }, icon('star'))] : [])),
       h('p', { class: 'card-title' }, b.title),
       h('p', { class: 'card-author' }, b.author ?? ' '),
-      ...(tags.length ? [h('p', { class: 'card-tagline' }, tags.map((t) => `#${t}`).join(' '))] : []),
-      h('div', { class: 'progress', 'aria-hidden': 'true' }, fill),
+      ...(tags.length && !shelf ? [h('p', { class: 'card-tagline' }, tags.map((t) => `#${t}`).join(' '))] : []),
+      ...(done ? [h('p', { class: 'card-done' }, icon('check'), 'Read')]
+        : started ? [h('div', { class: 'progress', 'aria-hidden': 'true' }, h('i', { style: `transform:scaleX(${Math.min(1, p.fraction)})` }))] : []),
     );
     if (shelf) return h('li', { class: 'shelf-card' }, open);
 
-    const fav = isFavorite(b);
-    const star = h('button', { class: 'icon-btn card-fav', type: 'button', 'aria-pressed': String(fav),
-      'aria-label': `${fav ? 'Remove' : 'Add'} ${b.title} ${fav ? 'from' : 'to'} favorites`, title: fav ? 'Remove from favorites' : 'Add to favorites',
-      onclick: () => void setFavorite(b) }, libIcon('star'));
-    const done = isRead(p);
-    const readBtn = h('button', { class: 'icon-btn card-read', type: 'button', 'aria-pressed': String(done),
-      'aria-label': `Mark ${b.title} as ${done ? 'unread' : 'read'}`, title: done ? 'Mark as unread' : 'Mark as read',
-      onclick: () => void setRead(b) }, libIcon('check'));
     const cancel = h('button', { class: 'btn', type: 'button' }, 'Cancel');
     const li = h('li', { class: 'card', 'data-book': b.id }, open);
     const toggle = (on: boolean) => {
-      li.classList.toggle('confirming', on);
-      (on ? cancel : li.querySelector<HTMLElement>('.card-remove'))?.focus();
+      const now = main.querySelector<HTMLElement>(`.grid [data-book="${b.id}"]`); // the list may have been redrawn while the menu was open
+      now?.classList.toggle('confirming', on);
+      now?.querySelector<HTMLElement>(on ? '.confirm .btn' : '.card-more')?.focus();
     };
     cancel.onclick = () => toggle(false);
+    const more = iconButton('more', `Options for ${b.title}`, () => openMenu(b.title, more, [
+      ['star', fav ? 'Remove from favorites' : 'Add to favorites', () => void setFavorite(b)],
+      ['check', done ? 'Mark as unread' : 'Mark as read', () => void setRead(b)],
+      ['tag', 'Edit categories', () => editTags(b)],
+      ['trash', 'Remove from library', () => toggle(true)],
+    ]), 'card-more');
+    more.setAttribute('aria-haspopup', 'dialog');
     li.append(
-      star,
-      readBtn,
-      iconButton('trash', `Remove ${b.title}`, () => toggle(true), 'card-remove'),
-      h('button', { class: 'icon-btn card-tags', type: 'button', 'aria-label': `Edit categories of ${b.title}`, title: 'Edit categories', onclick: () => editTags(b) }, libIcon('tag')),
+      more,
       h('div', { class: 'confirm' },
         h('p', {}, 'Remove from your library?'),
         cancel,
@@ -579,7 +579,20 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     return li;
   }
 
-  /** Stars or unstars a book. The refresh redraws the card, so focus goes back to its star. */
+  /** What can be done with a book: a sheet from the bottom of a phone, a small menu beside the button elsewhere. */
+  function openMenu(title: string, anchor: HTMLElement, items: [Parameters<typeof icon>[0], string, () => void][]) {
+    const dlg = sheet('card-menu', title);
+    dlg.append(h('p', { class: 'menu-title' }, title),
+      ...items.map(([name, label, run]) => h('button', { class: 'menu-item', type: 'button', onclick: () => { dlg.close(); run(); } }, icon(name), label)));
+    dlg.addEventListener('close', () => dlg.remove());
+    lib.append(dlg);
+    dlg.showModal();
+    const at = anchor.getBoundingClientRect();
+    dlg.style.setProperty('--x', `${Math.max(8, Math.min(at.right - dlg.offsetWidth, innerWidth - dlg.offsetWidth - 8))}px`);
+    dlg.style.setProperty('--y', `${Math.max(8, Math.min(at.bottom, innerHeight - dlg.offsetHeight - 8))}px`);
+  }
+
+  /** Stars or unstars a book. The refresh redraws the card, so focus goes back to its options button. */
   async function setFavorite(b: BookMeta) {
     const r = toggleFavorite(b.tags);
     if (!r.ok) return toast(TAG_ERRORS[r.reason], 'error');
@@ -589,19 +602,19 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
       return toast("Couldn't save the categories.", 'error');
     }
     await refresh();
-    main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-fav`)?.focus();
+    main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-more`)?.focus();
   }
 
   /** A book that is only in the bucket: its cover and title, and one button that downloads it and opens it. */
   function cloudOnlyCard(b: BookMeta) {
     const open = h('button', { class: 'card-open', type: 'button', 'aria-label': `Download ${b.title}`, onclick: () => void downloadAndOpen(b) },
-      h('div', { class: 'cover' }, coverOf(b), originStrip('cloud-only')),
+      h('div', { class: 'cover' }, coverOf(b), originLabel('cloud-only')),
       h('p', { class: 'card-title' }, b.title),
       h('p', { class: 'card-author' }, b.author ?? ' '));
     return h('li', { class: 'card', 'data-book': b.id }, open);
   }
 
-  /** Marks a book read, or puts it back to unread. The refresh redraws the card, so focus goes back to its button. */
+  /** Marks a book read, or puts it back to unread. The refresh redraws the card, so focus goes back to its options button. */
   async function setRead(b: BookMeta) {
     try {
       await saveProgress(withReadMark(progress.get(b.id) ?? null, b.id, !isRead(progress.get(b.id)), Date.now()));
@@ -609,7 +622,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
       return toast("Couldn't save that.", 'error');
     }
     await refresh();
-    main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-read`)?.focus();
+    main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-more`)?.focus();
   }
 
   /** A small dialog to add and remove one book's categories. Every change is saved at once; the library behind it refreshes. */
@@ -634,7 +647,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     function draw() {
       list.replaceChildren(...(tags.length
         ? tags.map((t) => h('li', {}, h('span', { class: 'chip static' }, t,
-            h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove category ${t}`, onclick: () => void save(removeTag(tags, t)) }, '×'))))
+            h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove category ${t}`, onclick: () => void save(removeTag(tags, t)) }, icon('close')))))
         : [h('li', { class: 'tag-none' }, 'No categories yet.')]));
     }
     async function add() {
@@ -663,7 +676,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     );
     dlg.addEventListener('close', () => {
       dlg.remove();
-      main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-tags`)?.focus();
+      main.querySelector<HTMLElement>(`[data-book="${b.id}"] .card-more`)?.focus();
     });
     lib.append(dlg);
     dlg.showModal();

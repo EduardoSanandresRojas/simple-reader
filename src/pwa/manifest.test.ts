@@ -24,9 +24,9 @@ describe('web app manifest', () => {
   });
 
   it('uses the light theme colours, like the <meta name="theme-color"> in index.html', () => {
-    expect(manifest.theme_color).toBe('#f6f5f1');
-    expect(manifest.background_color).toBe('#f6f5f1');
-    expect(html).toContain('<meta name="theme-color" content="#f6f5f1"');
+    expect(manifest.theme_color).toBe('#f4f4f3');
+    expect(manifest.background_color).toBe('#f4f4f3');
+    expect(html).toContain('<meta name="theme-color" content="#f4f4f3"');
   });
 
   it('uses only relative URLs (the site is served from /simple-reader/ as well as from the root)', () => {

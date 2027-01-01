@@ -9,6 +9,11 @@
 // (loading -> result | error), never provider text.
 async (page, ctx = {}) => {
   const BASE = ctx.BASE ?? 'http://localhost:5199/';
+  /** Opens the options menu of a book (the first one without a title) and picks `item`. */
+  const cardAction = async (title, item) => {
+    await (title ? page.getByRole('button', { name: `Options for ${title}`, exact: true }) : page.locator('.card-more').first()).click();
+    await page.locator('dialog.card-menu').getByRole('button', { name: item, exact: true }).click();
+  };
   const FIX = String(ctx.ROOT ?? 'C:/Users/CLL36/Desktop/simple-reader').split('\\').join('/').replace(/\/*$/, '/') + 'src/reader/fixtures/';
   const results = [];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -136,7 +141,7 @@ async (page, ctx = {}) => {
   await resetApp();
 
   await step('empty library shows the drop zone, no horizontal scroll', async () => {
-    await page.getByRole('heading', { name: 'Drop EPUB, PDF, CBZ or CBR files here' }).waitFor();
+    await page.getByRole('heading', { name: 'Add your first book' }).waitFor();
     ok((await overflowX()) <= 0, 'page scrolls horizontally');
     ok((await page.locator('.grid').count()) === 0, 'grid should not exist when empty');
   });
@@ -351,11 +356,11 @@ async (page, ctx = {}) => {
     const label = await page.locator('.card-open').nth(1).getAttribute('aria-label').catch(() => '');
     const hasProgress = await page.locator('.card-open[aria-label*="% read"]').count();
     ok(hasProgress >= 1, 'no card reports progress');
-    await page.getByRole('button', { name: /^Remove / }).first().click();
+    await cardAction(null, 'Remove from library');
     ok(await page.locator('.card.confirming').count(), 'confirm panel missing');
     await page.locator('.card.confirming').getByRole('button', { name: 'Cancel' }).click();
     ok((await page.locator('.card').count()) === 3, 'cancel removed a book');
-    await page.getByRole('button', { name: /^Remove / }).first().click();
+    await cardAction(null, 'Remove from library');
     await page.locator('.card.confirming .confirm .danger').click();
     await until(async () => (await page.locator('.card').count()) === 2, 'card removed');
     return label;
@@ -506,7 +511,7 @@ async (page, ctx = {}) => {
 
   await step('series: tag a volume from the series view; removing volumes shrinks the series and its label, the last one returns to the library', async () => {
     await page.getByRole('button', { name: `Open series ${SERIES}, 3 volumes` }).click();
-    await page.getByRole('button', { name: 'Edit categories of The Lighthouse & the Sea' }).click();
+    await cardAction('The Lighthouse & the Sea', 'Edit categories');
     const field = page.locator('.tag-input'); // has a datalist, so its role is combobox, not textbox
     await field.fill('reread');
     await field.press('Enter');
@@ -515,7 +520,7 @@ async (page, ctx = {}) => {
     await until(async () => (await page.locator('.card-tagline', { hasText: '#reread' }).count()) === 1, 'tag shown on the volume card');
 
     for (let i = 0; i < 2; i++) { // remove two of the three volumes from inside the series
-      await page.getByRole('button', { name: /^Remove / }).first().click();
+      await cardAction(null, 'Remove from library');
       await page.locator('.card.confirming .confirm .danger').click();
       await until(async () => (await page.locator('.card').count()) === 2 - i, 'volume removed');
     }
@@ -524,7 +529,7 @@ async (page, ctx = {}) => {
     await until(async () => (await page.getByRole('button', { name: `Open series ${SERIES}, 1 volume` }).count()) === 1, 'singular label for one volume');
 
     await page.getByRole('button', { name: `Open series ${SERIES}, 1 volume` }).click();
-    await page.getByRole('button', { name: /^Remove / }).first().click();
+    await cardAction(null, 'Remove from library');
     await page.locator('.card.confirming .confirm .danger').click();
     await until(async () => (await page.getByRole('button', { name: 'Back to library' }).count()) === 0, 'fall back to the library once the series is empty');
     await until(async () => (await page.locator('.card').count()) === 1, 'only the standalone book left');
