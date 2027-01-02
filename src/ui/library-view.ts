@@ -1,7 +1,7 @@
 import type { BookFormat, BookMeta, Progress } from '../types';
 import { chooseFormats, packVolume, planFolderImport, seriesNameFor, type FolderPlan, type ImageVolume } from '../library/folder-import';
 import { setPendingFind } from '../library/pending-find';
-import { recentBooks } from '../library/recent';
+import { openedTimes, recentBooks } from '../library/recent';
 import { fold } from '../library/search';
 import { parseSortKey, SORT_KEYS, type SortKey } from '../library/sort';
 import { type BookHit, rankHits, scanBooks, type ScanStep } from '../library/text-search';
@@ -427,7 +427,9 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     const hunting = finding && fold(query).length >= 2;
     const counts = tagCounts(books);
     selected = liveSelection(selected, books); // a category nobody carries any more cannot stay selected
-    const lastRead = new Map([...progress].filter(([, p]) => p.fraction > 0).map(([id, p]) => [id, p.updatedAt]));
+    const opened = openedTimes();
+    const lastUsed = new Map(books.map((b) => [b.id, Math.max(progress.get(b.id)?.updatedAt ?? 0, opened[b.id] ?? 0)] as const).filter(([, t]) => t > 0));
+    const lastRead = new Map([...lastUsed].filter(([id]) => (progress.get(id)?.fraction ?? 0) > 0));
     const bucketSet = isConfigured(loadR2());
     cloudBtn.hidden = !bucketSet;
     const here = new Set(books.map((b) => b.id));
@@ -475,7 +477,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
         h('ul', { class: 'grid' }, ...series.books.map((b) => card(b))));
     } else {
       // "Continue reading" only on the plain library: no search text, no category and no open series.
-      const recent = !query.trim() && !selected.length ? recentBooks(books.filter((b) => !isRead(progress.get(b.id))), new Map([...progress].map(([id, p]): [string, number] => [id, p.updatedAt]))) : [];
+      const recent = !query.trim() && !selected.length ? recentBooks(books.filter((b) => !isRead(progress.get(b.id))), lastUsed) : [];
       results.replaceChildren(
         ...(recent.length ? [h('section', { class: 'shelf', 'aria-labelledby': 'shelf-title' },
           h('h2', { id: 'shelf-title' }, 'Continue reading'),

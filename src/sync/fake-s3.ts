@@ -15,6 +15,8 @@ export interface FakeOpts {
   pageSize?: number;
   /** keys that are listed but whose download answers 500 */
   failGet?: string[];
+  /** runs before a download is answered: what happens on this device meanwhile */
+  onGet?: (key: string) => Promise<void>;
 }
 
 /** Runs `fn` against a fresh server holding `objects` (a PUT adds to it); the server is closed afterwards. */
@@ -63,8 +65,10 @@ export async function withS3<T>(objects: Record<string, Uint8Array>, opts: FakeO
       return;
     }
     if (failGet.has(key)) return send(500, 'text/plain', 'boom');
-    const data = objects[key];
-    return data ? send(200, 'application/octet-stream', data) : send(404, 'text/plain', 'not found');
+    void Promise.resolve(opts.onGet?.(key)).then(() => {
+      const data = objects[key];
+      return data ? send(200, 'application/octet-stream', data) : send(404, 'text/plain', 'not found');
+    });
   });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const port = (srv.address() as { port: number }).port;

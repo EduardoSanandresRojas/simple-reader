@@ -6,7 +6,7 @@
 import { AwsClient } from 'aws4fetch';
 import type { BookFormat, BookMeta, R2Config, Storage } from '../types';
 import { seriesFromKey } from '../library/series';
-import { planAnnotations, planSync, srcWins, type Direction, type Snapshot } from './plan';
+import { planAnnotations, planSync, srcWins, type Direction, type Merge, type Snapshot } from './plan';
 
 /** The CORS rule the user must paste in the R2 dashboard (Bucket > Settings > CORS policy). */
 export function describeCors(origin?: string): string {
@@ -38,9 +38,9 @@ const text = (xml: string, tag: string) => {
   return b === undefined ? undefined : unescapeXml(b);
 };
 
-export function parseList(xml: string): { keys: string[]; next?: string } {
-  const keys = blocks(xml, 'Contents').map((c) => text(c, 'Key') ?? '').filter(Boolean);
-  return { keys, next: text(xml, 'IsTruncated') === 'true' ? text(xml, 'NextContinuationToken') : undefined };
+export function parseList(xml: string): { sizes: Record<string, number>; next?: string } {
+  const entries = blocks(xml, 'Contents').map((c): [string, number] => [text(c, 'Key') ?? '', Number(text(c, 'Size') ?? 1)]);
+  return { sizes: Object.fromEntries(entries.filter(([key]) => key)), next: text(xml, 'IsTruncated') === 'true' ? text(xml, 'NextContinuationToken') : undefined };
 }
 
 /** Path-style bucket URL: the custom endpoint when set (tests, other S3 servers), else R2's. */
@@ -74,16 +74,17 @@ function bucket(cfg: R2Config) {
   }
 
   return {
-    async list(prefix: string): Promise<string[]> {
-      const keys: string[] = [];
+    /** Every key under `prefix`, with its size in bytes. */
+    async list(prefix: string): Promise<Record<string, number>> {
+      const sizes: Record<string, number> = {};
       let token: string | undefined;
       do {
         const q = `list-type=2&prefix=${encodeURIComponent(prefix)}` + (token ? `&continuation-token=${encodeURIComponent(token)}` : '');
         const page = parseList(await (await call('GET', `${base}?${q}`)).text());
-        keys.push(...page.keys);
+        Object.assign(sizes, page.sizes);
         token = page.next;
       } while (token);
-      return keys;
+      return sizes;
     },
     async get(path: string): Promise<Uint8Array | null> {
       const res = await call('GET', `${base}/${enc(path)}`, undefined, true);
@@ -114,7 +115,7 @@ const bookIdOf = (path: string) => path.slice('books/'.length).replace(/\.[^.]*$
 const dec = new TextDecoder();
 
 interface Side {
-  list(prefix: string): Promise<string[]>;
+  list(prefix: string): Promise<Record<string, number>>;
   get(path: string): Promise<Uint8Array | null>;
 }
 
@@ -122,7 +123,7 @@ async function snapshot(side: Side): Promise<Snapshot> {
   const books = await side.list('books/');
   const files: Record<string, string> = {};
   for (const prefix of FILE_PREFIXES) {
-    for (const p of await side.list(prefix)) {
+    for (const p of Object.keys(await side.list(prefix))) {
       if (prefix === 'settings.json' && p !== prefix) continue;
       const data = await side.get(p);
       if (data) files[p] = dec.decode(data);
@@ -131,15 +132,28 @@ async function snapshot(side: Side): Promise<Snapshot> {
   return { books, files };
 }
 
+/**
+ * Writes merged notes on this device. The reader may have saved a note while the bucket was answering, so they are merged
+ * into what is stored now, not into the copy the sync started from.
+ */
+async function writeNotes(storage: Storage, { path, text }: Merge): Promise<void> {
+  const now = await storage.read(path);
+  const merge = planAnnotations(path, now ? dec.decode(now) : undefined, text);
+  if (merge?.local) await storage.write(path, merge.text);
+}
+
 async function run(direction: Direction, cfg: R2Config, storage: Storage): Promise<number> {
   const r2 = bucket(cfg);
-  const local: Side = { list: (p) => storage.list(p), get: (p) => storage.read(p) };
+  const local: Side = {
+    list: async (prefix) => Object.fromEntries(await Promise.all((await storage.list(prefix)).map(async (p) => [p, await storage.size(p)] as const))),
+    get: (p) => storage.read(p),
+  };
   const plan = planSync(direction, await snapshot(local), await snapshot(r2));
   // annotations are merged two-way whatever the direction; the count is what this call wrote to the side it syncs TO
   const writes = plan.merge.filter((m) => (direction === 'push' ? m.remote : m.local));
   await pool(plan.merge, PARALLEL, async (m) => {
     if (m.remote) await r2.put(m.path, utf8.encode(m.text));
-    if (m.local) await storage.write(m.path, m.text);
+    if (m.local) await writeNotes(storage, m);
   });
   if (direction === 'push') {
     await pool(plan.upload, PARALLEL, async (p) => {
@@ -151,6 +165,9 @@ async function run(direction: Direction, cfg: R2Config, storage: Storage): Promi
   await pool(plan.download, PARALLEL, async (p) => {
     const data = await r2.get(p);
     if (!data) return;
+    // Same here: a position saved since the sync started may be the newer one.
+    const now = p.startsWith('books/') ? null : await storage.read(p);
+    if (now && !srcWins(dec.decode(data), dec.decode(now))) return;
     await storage.write(p, data);
     // The library shows where each book came from (see cloudIds in storage/library.ts).
     if (p.startsWith('books/')) await storage.write(`origin/${bookIdOf(p)}`, '');
@@ -190,7 +207,7 @@ export async function syncBookState(cfg: R2Config, storage: Storage, id: string)
   const notes = `annotations/${id}.json`;
   const merge = planAnnotations(notes, textOf(await storage.read(notes)), textOf(await r2.get(notes)));
   if (merge?.remote) await r2.put(notes, utf8.encode(merge.text));
-  if (merge?.local) await storage.write(notes, merge.text);
+  if (merge?.local) await writeNotes(storage, merge);
   return { pulledProgress };
 }
 
@@ -216,8 +233,8 @@ function parseMeta(data: Uint8Array | null): BookMeta | undefined {
  */
 export async function listCloudBooks(cfg: R2Config, haveIds: ReadonlySet<string>): Promise<BookMeta[]> {
   const r2 = bucket(cfg);
-  const withFile = new Set((await r2.list('books/')).map(idOfKey));
-  const ids = (await r2.list('meta/')).map(idOfKey).filter((id) => withFile.has(id) && !haveIds.has(id));
+  const withFile = new Set(Object.entries(await r2.list('books/')).filter(([, size]) => size > 0).map(([key]) => idOfKey(key)));
+  const ids = Object.keys(await r2.list('meta/')).map(idOfKey).filter((id) => withFile.has(id) && !haveIds.has(id));
   const found: BookMeta[] = [];
   await pool(ids, PARALLEL, async (id) => {
     const m = parseMeta(await r2.get(`meta/${id}.json`));
@@ -233,7 +250,7 @@ export async function listCloudBooks(cfg: R2Config, haveIds: ReadonlySet<string>
 export async function downloadCloudBook(cfg: R2Config, storage: Storage, meta: BookMeta): Promise<void> {
   const r2 = bucket(cfg);
   const file = await r2.get(`books/${meta.id}.${meta.format}`);
-  if (!file) throw new Error('That book is no longer in the bucket.');
+  if (!file?.length) throw new Error('That book is no longer in the bucket.');
   const extras = [`progress/${meta.id}.json`, `annotations/${meta.id}.json`, `meta/${meta.id}.json`];
   const bodies = [] as (Uint8Array | null)[];
   for (const path of extras) bodies.push(await r2.get(path));
@@ -250,7 +267,7 @@ const IMPORT_PARALLEL = 3;
 /** Every series book in the bucket (all pages), grouped by folder, in natural order. */
 async function seriesGroups(r2: ReturnType<typeof bucket>): Promise<{ series: string; keys: string[] }[]> {
   const groups = new Map<string, string[]>();
-  for (const key of await r2.list('')) {
+  for (const key of Object.keys(await r2.list(''))) {
     const hit = seriesFromKey(key);
     if (hit) groups.set(hit.series, [...(groups.get(hit.series) ?? []), key]);
   }

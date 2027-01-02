@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { memoryStorage } from '../storage/opfs';
-import type { Annotation, AnnotationFile, Progress } from '../types';
+import type { Annotation, AnnotationFile, Progress, R2Config, Storage } from '../types';
 import { withS3 } from './fake-s3';
-import { syncBookState } from './r2';
+import { pullFromR2, pushToR2, syncBookState } from './r2';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -53,6 +53,25 @@ describe('syncBookState: one book\'s position and notes, both ways', () => {
     const ids = (f: AnnotationFile) => f.items.map((i) => i.id).sort();
     expect(ids(await read(fs, 'annotations/b1.json'))).toEqual(['local', 'remote']);
     expect(ids(JSON.parse(dec.decode(objects['annotations/b1.json'])))).toEqual(['local', 'remote']);
+  });
+
+  const runs: Record<string, (cfg: R2Config, fs: Storage) => Promise<unknown>> = { syncBookState: (cfg, fs) => syncBookState(cfg, fs, 'b1'), pushToR2, pullFromR2 };
+  it.each(Object.entries(runs))('%s keeps a note made while the bucket was answering', async (_n, sync) => {
+    const fs = memoryStorage();
+    await fs.write('annotations/b1.json', JSON.stringify(notes(mark('local', 5))));
+    const objects = { 'annotations/b1.json': json(notes(mark('remote', 6))) };
+    const onGet = (key: string) =>
+      key === 'annotations/b1.json' ? fs.write(key, JSON.stringify(notes(mark('local', 5), mark('during', 7)))) : Promise.resolve();
+    await withS3(objects, { onGet }, (cfg) => sync(cfg, fs));
+    expect((await read(fs, 'annotations/b1.json')).items.map((i: Annotation) => i.id).sort()).toEqual(['during', 'local', 'remote']);
+  });
+
+  it('a restore keeps a position saved while the bucket was answering', async () => {
+    const fs = memoryStorage();
+    await fs.write('progress/b1.json', JSON.stringify(progress('p7', 10)));
+    const objects = { 'progress/b1.json': json(progress('p40', 99)) };
+    await withS3(objects, { onGet: () => fs.write('progress/b1.json', JSON.stringify(progress('p50', 200))) }, (cfg) => pullFromR2(cfg, fs));
+    expect(await read(fs, 'progress/b1.json')).toEqual(progress('p50', 200));
   });
 
   it('a deletion made on one device survives the merge', async () => {

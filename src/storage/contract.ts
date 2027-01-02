@@ -45,6 +45,12 @@ export const storageContract: Record<string, ContractCase> = {
     eq(bytes(await fs.read(`${ns}/empty`)), []);
   },
 
+  'size is the byte count, and 0 for a missing or empty file': async (fs, ns) => {
+    await fs.write(`${ns}/five`, 'héll');
+    await fs.write(`${ns}/empty`, '');
+    eq([await fs.size(`${ns}/five`), await fs.size(`${ns}/empty`), await fs.size(`${ns}/nope`), await fs.size(`${ns}/no/dir`)], [5, 0, 0, 0]);
+  },
+
   'overwrite replaces the whole content, even with something shorter': async (fs, ns) => {
     await fs.write(`${ns}/f`, 'a much longer first version');
     await fs.write(`${ns}/f`, 'short');

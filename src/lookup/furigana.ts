@@ -2,7 +2,7 @@
 import type { FuriganaMode } from '../types';
 import { tokenize } from './ja';
 import { rubyHtml } from './ruby';
-import { HAS_KANJI } from './script';
+import { FURIGANA_EVENT, HAS_KANJI } from './script';
 
 const MARK = 'data-sr-furi';
 const ORIGINAL = 'data-sr-orig';
@@ -23,10 +23,14 @@ export async function applyFurigana(doc: Document, mode: FuriganaMode): Promise<
   const body = doc.body;
   if (!body) return;
 
+  let changed = false;
   for (const span of body.querySelectorAll(`span[${MARK}]`)) {
-    if (mode === 'off' || span.getAttribute(MARK) !== mode) span.replaceWith(doc.createTextNode(span.getAttribute(ORIGINAL) ?? ''));
+    if (mode !== 'off' && span.getAttribute(MARK) === mode) continue;
+    span.replaceWith(doc.createTextNode(span.getAttribute(ORIGINAL) ?? ''));
+    changed = true;
   }
-  if (mode === 'off') return;
+  const done = () => void doc.dispatchEvent(new Event(FURIGANA_EVENT));
+  if (mode === 'off') return changed ? done() : undefined;
 
   const walker = doc.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */);
   const nodes: Text[] = [];
@@ -51,4 +55,5 @@ export async function applyFurigana(doc: Document, mode: FuriganaMode): Promise<
       sliceStart = performance.now();
     }
   }
+  if (changed || body.querySelector(`span[${MARK}]`)) done();
 }

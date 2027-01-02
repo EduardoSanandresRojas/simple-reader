@@ -35,7 +35,7 @@ async (page, ctx = {}) => {
     if (!key) {
       const prefix = url.searchParams.get('prefix') ?? '';
       const keys = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
-      const xml = `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`;
+      const xml = `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key><Size>${store.get(k).length}</Size></Contents>`).join('')}</ListBucketResult>`;
       return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/xml' }, body: xml });
     }
     const body = store.get(key);

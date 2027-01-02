@@ -38,6 +38,15 @@ describe('addBook', () => {
     expect(await fs.list('books/')).toEqual([`books/${first.id}.epub`]);
   });
 
+  it('adding a book again repairs a file that was left empty', async () => {
+    const fs = memoryStorage();
+    const lib = createLibrary(fs);
+    const { id, size } = await lib.addBook(fixtureFile('book-en.epub'));
+    await fs.write(`books/${id}.epub`, '');
+    await lib.addBook(fixtureFile('book-en.epub'));
+    expect(await fs.size(`books/${id}.epub`)).toBe(size);
+  });
+
   it('stores the exact bytes and returns them as a Blob', async () => {
     const { lib } = setup();
     const { id } = await lib.addBook(fixtureFile('book-en.epub'));

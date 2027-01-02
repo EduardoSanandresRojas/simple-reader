@@ -31,7 +31,7 @@ export function readSelection(doc: Document, block?: Element, offset = { x: 0, y
 }
 
 /** The selected text with the readings taken out. toString() keeps them when the range covers <rt>. */
-function withoutReadings(range: Range, raw: string): string {
+export function withoutReadings(range: Range, raw: string): string {
   const root = range.commonAncestorContainer;
   const el = root instanceof Element ? root : root.parentElement;
   if (!el || ![...el.querySelectorAll(READING)].some((n) => range.intersectsNode(n))) return raw;

@@ -25,11 +25,13 @@ async (page, ctx = {}) => {
   const HOST = 'http://fake-r2.test';
   const store = new Map();
   let requests = 0;
+  let delay = 0; // how long the bucket takes to answer
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,PUT,HEAD', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'ETag' };
   await page.route(`${HOST}/**`, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     requests++;
+    if (delay) await sleep(delay);
     const url = new URL(req.url());
     const key = decodeURIComponent(url.pathname.split('/').slice(2).join('/'));
     if (req.method() === 'PUT') {
@@ -39,7 +41,7 @@ async (page, ctx = {}) => {
     if (!key) {
       const prefix = url.searchParams.get('prefix') ?? '';
       const keys = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
-      const xml = `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`;
+      const xml = `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key><Size>${store.get(k).length}</Size></Contents>`).join('')}</ListBucketResult>`;
       return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/xml' }, body: xml });
     }
     const body = store.get(key);
@@ -107,6 +109,55 @@ async (page, ctx = {}) => {
       return p && Number(p.location) >= 53 ? p : null;
     }, 'the new position in the bucket');
     ok(sent.bookId === id, 'wrong book');
+  });
+
+  const savedAt = (location) => ({ bookId: id, location, fraction: Number(location) / 60 });
+  const putLocal = (p) => page.evaluate(async (p) => (await import('/src/storage/library.ts')).saveProgress(p), p);
+  const DAY = 864e5;
+
+  await step('a book opened while the bucket is slow jumps to the newer position once it arrives', async () => {
+    await putLocal({ ...savedAt('4'), updatedAt: Date.now() - 2 * DAY });
+    const remote = JSON.stringify({ ...savedAt('50'), updatedAt: Date.now() - DAY });
+    store.set(`progress/${id}.json`, Buffer.from(remote));
+    delay = 2000;
+    await openComic();
+    const before = await chapter();
+    await until(async () => /^(49|50|51) \/ 60$/.test(await chapter()), 'the jump to the newer position');
+    delay = 0;
+    await sleep(1000); // past the save debounce
+    await leave();
+    await sleep(1000);
+    ok(store.get(`progress/${id}.json`).toString() === remote, 'the jump was saved as reading: ' + store.get(`progress/${id}.json`));
+    ok(/^[345] \/ 60$/.test(before), 'expected to open at the old position, got ' + before);
+  });
+
+  await step('opening and closing a book without reading never overwrites the position in the bucket', async () => {
+    await putLocal({ ...savedAt('4'), updatedAt: Date.now() - 2 * DAY });
+    const remote = JSON.stringify({ ...savedAt('50'), updatedAt: Date.now() - DAY });
+    store.set(`progress/${id}.json`, Buffer.from(remote));
+    delay = 4000;
+    await openComic();
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await sleep(1000); // past the save debounce
+    await leave();
+    delay = 0;
+    await sleep(4500);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    ok(store.get(`progress/${id}.json`).toString() === remote, 'the bucket now holds ' + store.get(`progress/${id}.json`));
+  });
+
+  await step('a book opened again after closing it untouched does not claim another device moved it', async () => {
+    await openComic();
+    await leave();
+    await sleep(1000);
+    await page.locator('.toast').evaluateAll((all) => all.forEach((t) => t.remove()));
+    const before = store.get(`progress/${id}.json`).toString();
+    await openComic();
+    await sleep(500);
+    const toasts = await page.locator('.toast', { hasText: 'another device' }).count();
+    await leave();
+    ok(toasts === 0, 'a false "another device" toast');
+    ok(store.get(`progress/${id}.json`).toString() === before, 'the position in the bucket changed');
   });
 
   await step('the switch in Settings turns it off, and a book then opens without touching the bucket', async () => {

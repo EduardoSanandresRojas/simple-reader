@@ -42,14 +42,14 @@ const EMPTY = `<?xml version="1.0" encoding="UTF-8"?>
 describe('parseList on ListObjectsV2 bodies', () => {
   it('truncated page: unescapes keys, keeps unicode, returns the NEXT token (not the echoed one)', () => {
     expect(parseList(AWS_STYLE_PAGE_1)).toEqual({
-      keys: ['books/Tom & Jerry (1).epub', 'books/吾輩は猫である.epub'],
+      sizes: { 'books/Tom & Jerry (1).epub': 434234, 'books/吾輩は猫である.epub': 1024 },
       next: '1a2b3c/+4d5e==',
     });
   });
   it('last page has no next token', () => {
-    expect(parseList(AWS_STYLE_LAST_PAGE)).toEqual({ keys: ['meta/abc.json'], next: undefined });
+    expect(parseList(AWS_STYLE_LAST_PAGE)).toEqual({ sizes: { 'meta/abc.json': 120 }, next: undefined });
   });
   it('empty listing', () => {
-    expect(parseList(EMPTY)).toEqual({ keys: [], next: undefined });
+    expect(parseList(EMPTY)).toEqual({ sizes: {}, next: undefined });
   });
 });
