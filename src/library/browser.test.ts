@@ -41,7 +41,11 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
   const search = async (q: string) => {
     await page.fill('input[type=search]', q);
   };
-  const tagButton = (title: string) => page.getByRole('button', { name: `Edit categories of ${title}` });
+  const cardAction = async (title: string, item: string) => {
+    await page.getByRole('button', { name: `Options for ${title}` }).click();
+    await page.locator('dialog.card-menu').getByRole('button', { name: item }).click();
+  };
+  const editCategories = (title: string) => cardAction(title, 'Edit categories');
   const chip = (tag: string) => page.locator('.tag-chips .chip', { hasText: tag });
   const waitTitles = (expected: string[]) => expect.poll(titles, { timeout: 10_000 }).toEqual(expected);
 
@@ -89,7 +93,7 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
   });
 
   it('edits tags in a dialog: validation, duplicates, comma-separated input, removal', async () => {
-    await tagButton('The Lighthouse & the Sea').click();
+    await editCategories('The Lighthouse & the Sea');
     await page.locator('dialog.tag-sheet[open]').waitFor();
 
     await typeTag('');
@@ -98,15 +102,15 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
     expect(await page.locator('.tag-error').textContent()).toMatch(/up to 30/);
 
     await typeTag(' Ficción , SciFi ');
-    await expect.poll(dialogTags).toEqual(['ficción×', 'scifi×']); // lowercase, trimmed, both added
+    await expect.poll(dialogTags).toEqual(['ficción', 'scifi']); // lowercase, trimmed, both added
     expect(await page.inputValue('.tag-input')).toBe('');
 
     await typeTag('FICCIÓN');
     await expect.poll(() => page.locator('.tag-error').textContent()).toMatch(/already/);
-    expect(await dialogTags()).toEqual(['ficción×', 'scifi×']); // nothing was added or lost
+    expect(await dialogTags()).toEqual(['ficción', 'scifi']); // nothing was added or lost
 
     await page.getByRole('button', { name: 'Remove category scifi' }).click();
-    await expect.poll(dialogTags).toEqual(['ficción×']);
+    await expect.poll(dialogTags).toEqual(['ficción']);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.locator('dialog.tag-sheet').waitFor({ state: 'detached' });
   });
@@ -129,9 +133,9 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
   });
 
   it('combines tags (all must match) and drops a selected tag that no book carries any more', async () => {
-    await tagButton('Sample PDF Manual').click();
+    await editCategories('Sample PDF Manual');
     await typeTag('ficción, manual');
-    await expect.poll(dialogTags).toEqual(['ficción×', 'manual×']);
+    await expect.poll(dialogTags).toEqual(['ficción', 'manual']);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.locator('dialog.tag-sheet').waitFor({ state: 'detached' });
 
@@ -141,7 +145,7 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
     await waitTitles(['Sample PDF Manual']);
 
     // Remove "manual" from the only book that has it while it is selected: the filter must not strand the user on an empty view.
-    await tagButton('Sample PDF Manual').click();
+    await editCategories('Sample PDF Manual');
     await page.getByRole('button', { name: 'Remove category manual' }).click();
     await page.getByRole('button', { name: 'Done' }).click();
     await page.locator('dialog.tag-sheet').waitFor({ state: 'detached' });
@@ -209,7 +213,7 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(360);
 
-    await tagButton('Sample PDF Manual').click();
+    await editCategories('Sample PDF Manual');
     const dlg = await page.locator('dialog.tag-sheet[open]').boundingBox();
     expect(dlg.x).toBeGreaterThanOrEqual(0);
     expect(dlg.x + dlg.width).toBeLessThanOrEqual(360);
@@ -222,7 +226,7 @@ describe.skipIf(!pw)('library search, tags and sort in a real browser', { timeou
     await chip('ficción').click();
     await expect.poll(async () => (await titles()).sort()).toEqual(['Sample PDF Manual', 'The Lighthouse & the Sea']);
     for (const title of ['Sample PDF Manual', 'The Lighthouse & the Sea']) {
-      await page.getByRole('button', { name: `Remove ${title}` }).click();
+      await cardAction(title, 'Remove from library');
       await page.locator('.card.confirming .btn.danger').click();
       await expect.poll(() => page.locator('.card', { hasText: title }).count(), { timeout: 15_000 }).toBe(0);
     }
@@ -248,7 +252,8 @@ describe.skipIf(!pw || !REAL_EPUB)('a real book of your own (opt-in: REAL_EPUB)'
       const word = title.split(/\s+/)[0]!;
       await page.fill('input[type=search]', word);
       expect(await page.locator('.card').count()).toBe(1);
-      await page.getByRole('button', { name: /^Edit categories of/ }).click();
+      await page.locator('.card-more').click();
+      await page.getByRole('button', { name: 'Edit categories' }).click();
       await page.fill('.tag-input', 'web novel');
       await page.keyboard.press('Enter');
       await page.getByRole('button', { name: 'Done' }).click();

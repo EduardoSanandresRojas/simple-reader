@@ -232,8 +232,8 @@ async (page, env = {}) => {
     ok(mine.includes('Note') && mine.includes('Chapter One') && mine.includes(word.word) && noteRow.startsWith('Remember'), 'note row: ' + rows.join(' | '));
     ok(rows.some((t) => t.startsWith('Bookmark')), 'bookmark row: ' + rows.join(' | '));
     ok(await page.locator('dialog.sheet-notes[open] .ann-k-bookmark').count() === 1, 'one bookmark row');
-    const stripe = await page.locator('dialog.sheet-notes[open] .ann-k-note').evaluate((el) => getComputedStyle(el).borderLeftColor);
-    eq(stripe, 'rgb(108, 182, 255)', 'blue stripe');
+    const stripe = await page.locator('dialog.sheet-notes[open] .ann-k-note .ann-quote span').evaluate((el) => [el.parentElement.parentElement.parentElement.style.getPropertyValue('--hl'), getComputedStyle(el).backgroundColor]);
+    ok(stripe[0] && stripe[1] !== 'rgba(0, 0, 0, 0)', 'the quote is not painted: ' + stripe);
     await page.keyboard.press('Escape');
     // move far away, come back through the panel
     await page.evaluate(() => { const s = document.querySelector('input[type=range]'); s.value = '900'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); });

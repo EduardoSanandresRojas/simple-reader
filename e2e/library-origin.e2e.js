@@ -39,25 +39,14 @@ async (page, ctx = {}) => {
   await page.locator('.lib').waitFor();
   await seed([['book-en.epub', false], ['book-ja.epub', true]]);
 
-  await step('every cover has a strip saying where the book came from', async () => {
-    ok((await strip(LIGHT).textContent()).trim() === 'This device', 'local strip: ' + (await strip(LIGHT).textContent()));
-    ok((await strip(NEKO).textContent()).trim() === 'Cloud', 'cloud strip: ' + (await strip(NEKO).textContent()));
-    ok((await strip(LIGHT).getAttribute('data-origin')) === 'local' && (await strip(NEKO).getAttribute('data-origin')) === 'cloud', 'data-origin');
-    ok((await strip(LIGHT).locator('svg').count()) === 1 && (await strip(NEKO).locator('svg').count()) === 1, 'each strip has an icon');
+  await step('only a book from the cloud says where it came from, with a word and an icon', async () => {
+    ok((await strip(LIGHT).count()) === 0, 'a label on a local book');
+    ok((await strip(NEKO).textContent()).trim() === 'Cloud', 'cloud label: ' + (await strip(NEKO).textContent()));
+    ok((await strip(NEKO).getAttribute('data-origin')) === 'cloud', 'data-origin');
+    ok((await strip(NEKO).locator('svg').count()) === 1, 'the label has no icon');
   });
 
-  await step('the strip is a band along the bottom edge of the cover, inside it', async () => {
-    for (const title of [LIGHT, NEKO]) {
-      const card = page.locator('.grid .card', { hasText: title });
-      const cover = await card.locator('.cover').boundingBox();
-      const band = await strip(title).boundingBox();
-      ok(Math.abs(band.width - cover.width) <= 1, `${title}: band ${band.width} wide, cover ${cover.width}`);
-      ok(Math.abs(band.y + band.height - (cover.y + cover.height)) <= 1, `${title}: band is not on the bottom edge`);
-      ok(band.height > 14 && band.height < cover.height / 4, `${title}: band height ${band.height}`);
-    }
-  });
-
-  await step('the strip does not change what the card button is called or what a click does', async () => {
+  await step('the label does not change what the card button is called or what a click does', async () => {
     ok((await page.getByRole('button', { name: `Open ${LIGHT}`, exact: true }).count()) === 1, 'card name changed');
     await strip(NEKO).click();
     await page.locator('.reader').waitFor();

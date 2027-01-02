@@ -1057,6 +1057,26 @@ for (const at of [0.2, 0.5, 0.8]) await test(`vertical epub: switching book -> h
   assert.ok(onScreen(await visibleWordRect(first)), `"${first}" is on screen again in vertical mode`);
 });
 
+await test('vertical epub: a switch reports no place until the section is loaded again, however long that takes', async () => {
+  await open('book-ja-vertical.epub', { settings: WRITING('horizontal') });
+  await nav('goToFraction', 0.5);
+  const { early, total } = await ev(async (s) => {
+    const { renderer } = document.querySelector('foliate-view');
+    const goTo = renderer.goTo.bind(renderer);
+    const n = session.relocs.length;
+    let early;
+    renderer.goTo = async (target) => {
+      await new Promise((r) => setTimeout(r, 500));
+      early = session.relocs.slice(n).map((r) => r.fraction);
+      return goTo(target);
+    };
+    await session.handle.setSettings(s);
+    return { early, total: session.relocs.length - n };
+  }, WRITING('book'));
+  assert.deepEqual(early, [], 'reported while the page was only restyled');
+  assert.ok(total > 0, 'the place is reported once loaded');
+});
+
 await test('vertical epub: a page turn right after a switch moves one page on, not back or to the end', async () => {
   await open('book-ja-vertical.epub', { settings: WRITING('book') });
   await nav('goToFraction', 0.2);

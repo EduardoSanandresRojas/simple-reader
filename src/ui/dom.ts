@@ -19,20 +19,30 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** One set for the whole app: 24 x 24, drawn between 3 and 21, with the same line width at every size (styles.css). */
 const ICONS = {
-  back: 'M15 18l-6-6 6-6',
-  next: 'M9 6l6 6-6 6',
-  list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
-  settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  back: 'M14.5 5l-7 7 7 7',
+  next: 'M9.5 5l7 7-7 7',
+  down: 'M6.5 9.5L12 15l5.5-5.5',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1',
+  settings: 'M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20M16 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM8 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
+  text: 'M3 18.5L7.75 5.5l4.75 13M4.6 14h6.3M21 11.5v7M21 15a2.9 3.5 0 1 1-5.8 0 2.9 3.5 0 0 1 5.8 0z',
   plus: 'M12 5v14M5 12h14',
-  close: 'M18 6L6 18M6 6l12 12',
-  trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
-  book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5zM19 19v2H6M9 7h6',
-  copy: 'M9 9h11v11H9zM5 15V4h11',
-  bookmark: 'M6 3h12v18l-6-4-6 4z',
-  pencil: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z',
-  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
-  search: 'M18 11a7 7 0 1 1-14 0 7 7 0 1 1 14 0M21 21l-4.3-4.3',
+  close: 'M6 6l12 12M18 6L6 18',
+  more: 'M5 10.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5zM12 10.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5zM19 10.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5z',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  book: 'M12 7C9.6 5.3 7 4.7 3.5 5v13c3.5-.3 6.1.3 8.5 2 2.4-1.7 5-2.3 8.5-2V5C17 4.7 14.4 5.3 12 7zM12 7v13',
+  folder: 'M3.5 19V5.5h6L12 8.5h8.5V19zM12 11v5M9.5 13.5h5',
+  copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
+  bookmark: 'M6.5 4h11v16L12 15.5 6.5 20z',
+  note: 'M4.5 4.5h15v10l-5 5h-10zM14.5 19.5v-5h5M8.5 9h7M8.5 13h3',
+  pencil: 'M4 20l1-4.2L16.3 4.5a2.25 2.25 0 0 1 3.2 3.2L8.2 19z',
+  download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
+  search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.3 15.3L20 20',
+  tag: 'M4 4h8l8.5 8.5-8 8L4 12zM8 8h.5',
+  check: 'M5 12.5L9.5 17 19 7.5',
+  cloud: 'M7 18.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 10.1a4.2 4.2 0 0 1-.6 8.4z',
+  star: 'M12 3.5l2.65 5.37 5.93.86-4.29 4.18 1.01 5.91L12 17.03l-5.3 2.79 1.01-5.91-4.29-4.18 5.93-.86z',
 } as const;
 
 export function icon(name: keyof typeof ICONS): SVGSVGElement {

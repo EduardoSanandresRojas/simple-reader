@@ -44,7 +44,7 @@ export function createAnnotationsPanel(
     return h('li', { class: `ann ann-k-${a.kind}`, style: `--hl:${HIGHLIGHT_FILL[a.color]}` },
       h('button', { class: 'ann-main', type: 'button', 'aria-label': d.jump, onclick: () => on.jump(a) },
         h('span', { class: 'ann-meta' }, [d.label, d.where].filter(Boolean).join(' · ')),
-        d.quote ? h('span', { class: 'ann-quote' }, d.quote) : null,
+        d.quote ? h('span', { class: 'ann-quote' }, h('span', {}, d.quote)) : null,
         d.note && !edit ? h('span', { class: 'ann-note' }, d.note) : null),
       edit
         ? noteEditor({ value: a.note, onSave: (text) => ((editing = null), on.setNote(a.id, text)), onCancel: () => ((editing = null), render(items)) })

@@ -3,6 +3,11 @@
 // Plain Playwright code like the other specs: run through e2e/run-annotations.mjs.
 async (page, ctx = {}) => {
   const BASE = ctx.BASE ?? 'http://localhost:5199/';
+  /** Opens the options menu of a book (the first one without a title) and picks `item`. */
+  const cardAction = async (title, item) => {
+    await (title ? page.getByRole('button', { name: `Options for ${title}`, exact: true }) : page.locator('.card-more').first()).click();
+    await page.locator('dialog.card-menu').getByRole('button', { name: item, exact: true }).click();
+  };
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -30,7 +35,10 @@ async (page, ctx = {}) => {
   const chip = (label) => page.locator('.tag-chips .chip', { hasText: label });
   const search = page.locator('input[type=search]');
   const count = async () => (await page.locator('.lib-count').textContent()).trim();
-  const star = (title, on) => page.getByRole('button', { name: `${on ? 'Remove' : 'Add'} ${title} ${on ? 'from' : 'to'} favorites`, exact: true });
+  const options = (title) => page.getByRole('button', { name: `Options for ${title}`, exact: true });
+  /** Stars or unstars a book from its menu; `on` is whether it is a favorite now. */
+  const star = (title, on) => cardAction(title, on ? 'Remove from favorites' : 'Add to favorites');
+  const starred = (title) => page.locator('.grid .card', { hasText: title }).locator('.card-fav').count();
   const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
   const LIGHT = 'The Lighthouse & the Sea';
@@ -115,32 +123,41 @@ async (page, ctx = {}) => {
   await seedBooks(['book-en.epub', 'sample.pdf', 'book-ja.epub']);
 
   await step('favorites: the star adds a book, a Favorites chip appears first, and the chip filters like a category', async () => {
-    await star(LIGHT, false).click();
+    await star(LIGHT, false);
     await until(async () => (await chip('Favorites').count()) === 1, 'Favorites chip');
     ok((await page.locator('.tag-chips .chip').first().textContent()).includes('Favorites'), 'Favorites is not the first chip');
-    ok((await star(LIGHT, true).getAttribute('aria-pressed')) === 'true', 'star of a favorite is not pressed');
-    await until(async () => (await focusedLabel()) === `Remove ${LIGHT} from favorites`, 'focus to stay on the star: ' + (await focusedLabel()));
+    ok((await starred(LIGHT)) === 1 && (await starred(PDF)) === 0, 'only the favorite has a star on its cover');
+    await until(async () => (await focusedLabel()) === `Options for ${LIGHT}`, 'focus to go back to the options button: ' + (await focusedLabel()));
     await chip('Favorites').click();
     await until(async () => (await gridTitles()).join() === LIGHT, 'only the favorite listed');
     ok((await count()) === '1 of 3 books', 'count with the Favorites filter: ' + (await count()));
-    await star(LIGHT, true).click();
+    await star(LIGHT, true);
     await until(async () => (await chip('Favorites').count()) === 0, 'Favorites chip to vanish with its last book');
     ok((await gridTitles()).length === 3, 'selection was not dropped when the last favorite went');
   });
 
-  await step('favorites: the star works from the keyboard with a visible focus ring', async () => {
-    await star(PDF, false).focus();
+  await step('favorites: the options menu works from the keyboard with a visible focus ring, and Escape closes it', async () => {
+    const menu = page.locator('dialog.card-menu');
+    await options(PDF).focus();
     await page.keyboard.press('Enter');
-    await until(async () => (await star(PDF, true).count()) === 1, 'star pressed by Enter');
+    await menu.waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    ok((await focusedLabel()) === `Options for ${PDF}`, 'focus after Escape: ' + (await focusedLabel()));
+    await page.keyboard.press('Enter');
+    await menu.waitFor();
+    await page.keyboard.press('Enter'); // the first action has the focus
+    await until(async () => (await starred(PDF)) === 1, 'starred by Enter');
+    await until(async () => (await focusedLabel()) === `Options for ${PDF}`, 'focus back on the options button');
     ok(await page.evaluate(() => document.activeElement.matches(':focus-visible')), 'focus is not visible');
     ok((await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle)) !== 'none', 'no focus outline');
-    await page.keyboard.press('Enter');
-    await until(async () => (await star(PDF, false).count()) === 1, 'star unpressed by Enter');
+    await star(PDF, true);
+    await until(async () => (await starred(PDF)) === 0, 'unstarred');
   });
 
   await step('categories: the words say category; a new one is a chip that vanishes with its last book, and a selection of it is dropped', async () => {
     ok((await page.getByPlaceholder('Search title, author or category').count()) === 1, 'search placeholder does not say category');
-    await page.getByRole('button', { name: `Edit categories of ${PDF}`, exact: true }).click();
+    await cardAction(PDF, 'Edit categories');
     const dlg = page.getByRole('dialog', { name: `Categories of ${PDF}` });
     await dlg.waitFor();
     ok((await dlg.getByRole('heading', { name: 'Categories', exact: true }).count()) === 1, 'dialog heading is not Categories');
@@ -155,7 +172,7 @@ async (page, ctx = {}) => {
     await until(async () => (await chip('to start').count()) === 1, 'the category chip');
     await chip('to start').click();
     await until(async () => (await gridTitles()).join() === PDF, 'only the categorised book listed');
-    await page.getByRole('button', { name: `Edit categories of ${PDF}`, exact: true }).click();
+    await cardAction(PDF, 'Edit categories');
     await page.getByRole('button', { name: 'Remove category to start', exact: true }).click();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.locator('dialog.tag-sheet').waitFor({ state: 'detached' });
@@ -172,7 +189,7 @@ async (page, ctx = {}) => {
     await until(async () => (await shelfTitles()).join() === [PDF, LIGHT].join(), 'the shelf newest first: ' + (await shelfTitles()).join(' | '));
     ok((await gridTitles()).length === 3, 'the grid lost books');
     ok((await page.locator('.shelf-card button.card-open').count()) === 2, 'shelf cards are not open buttons');
-    ok((await page.locator('.shelf .card-remove, .shelf .card-fav, .shelf .card-tags').count()) === 0, 'the shelf has edit buttons');
+    ok((await page.locator('.shelf .card-more').count()) === 0, 'the shelf has an options button');
   });
 
   await step('recents: the shelf is hidden while searching or filtering by category, and back once cleared; 360 px, no sideways scroll', async () => {
@@ -182,12 +199,12 @@ async (page, ctx = {}) => {
     await search.fill('');
     await until(async () => (await page.locator('.shelf').count()) === 1, 'shelf back after clearing the search');
     ok((await overflowX()) <= 0, 'the library scrolls sideways at 360 px');
-    await star(LIGHT, false).click();
+    await star(LIGHT, false);
     await chip('Favorites').click();
     await until(async () => (await page.locator('.shelf').count()) === 0, 'no shelf while a category is selected');
     await chip('Favorites').click();
     await until(async () => (await page.locator('.shelf').count()) === 1, 'shelf back after the category is cleared');
-    await star(LIGHT, true).click();
+    await star(LIGHT, true);
     await until(async () => (await chip('Favorites').count()) === 0, 'Favorites chip to vanish');
     const small = await page.evaluate(() => [...document.querySelectorAll('.grid .icon-btn')].filter((b) => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map((b) => b.className));
     ok(small.length === 0, 'small card buttons at 360 px: ' + small.join(', '));

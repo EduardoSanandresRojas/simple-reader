@@ -100,14 +100,14 @@ async (page, ctx = {}) => {
     await until(async () => (await titles()).includes(CLOUD), 'the cloud book');
     ok((await strip(CLOUD).textContent()).trim() === 'Cloud only', 'strip: ' + (await strip(CLOUD).textContent()));
     ok((await strip(CLOUD).getAttribute('data-origin')) === 'cloud-only', 'data-origin');
-    ok((await strip(LOCAL).getAttribute('data-origin')) === 'local', 'the local book changed');
+    ok((await strip(LOCAL).count()) === 0, 'the local book says it is from the cloud');
     ok((await page.locator('.grid .card-title', { hasText: LOCAL }).count()) === 1, 'the local book shows twice');
     ok((await cloudBtn().getAttribute('aria-pressed')) === 'true', 'not pressed');
   });
 
   await step('a cloud-only book has no edit buttons, since it is not on this device yet', async () => {
     const card = page.locator('.grid .card', { hasText: CLOUD });
-    ok((await card.locator('.card-fav, .card-remove, .card-tags, .card-read').count()) === 0, 'edit buttons on a cloud-only card');
+    ok((await card.locator('.card-more').count()) === 0, 'an options button on a cloud-only card');
   });
 
   await step('opening it downloads it, opens it, and it is then a normal book from the cloud', async () => {
@@ -121,7 +121,7 @@ async (page, ctx = {}) => {
     await page.locator('.lib').waitFor();
     await page.locator('.grid .card').first().waitFor();
     ok((await strip(CLOUD).getAttribute('data-origin')) === 'cloud', 'still cloud-only: ' + (await strip(CLOUD).getAttribute('data-origin')));
-    ok((await page.locator('.grid .card', { hasText: CLOUD }).locator('.card-fav').count()) === 1, 'no edit buttons after the download');
+    ok((await page.locator('.grid .card', { hasText: CLOUD }).locator('.card-more').count()) === 1, 'no options button after the download');
   });
 
   await step('the choice is kept after a reload, and turning it off hides what is not here', async () => {

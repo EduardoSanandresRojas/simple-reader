@@ -3,6 +3,11 @@
 // Run through e2e/run-annotations.mjs.
 async (page, ctx = {}) => {
   const BASE = ctx.BASE ?? 'http://localhost:5199/';
+  /** Opens the options menu of a book (the first one without a title) and picks `item`. */
+  const cardAction = async (title, item) => {
+    await (title ? page.getByRole('button', { name: `Options for ${title}`, exact: true }) : page.locator('.card-more').first()).click();
+    await page.locator('dialog.card-menu').getByRole('button', { name: item, exact: true }).click();
+  };
   const results = [];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
@@ -20,7 +25,9 @@ async (page, ctx = {}) => {
     }
   };
   const titles = () => page.locator('.grid .card-title').allTextContents();
-  const readBtn = (title, on) => page.getByRole('button', { name: `Mark ${title} as ${on ? 'unread' : 'read'}`, exact: true });
+  const setRead = (title, on) => cardAction(title, on ? 'Mark as read' : 'Mark as unread');
+  /** Waits until the card of `title` says it is read, or no longer says so. */
+  const isRead = (title, on) => page.locator('.grid .card', { hasText: title }).locator('.card-done').waitFor({ state: on ? 'visible' : 'detached' });
 
   // Three volumes (long enough that the last spread is past 97%) whose titles only order right by their number: "２" < "１０" although "１０" sorts before "２" as text.
   async function seed() {
@@ -75,15 +82,14 @@ async (page, ctx = {}) => {
   });
 
   await step('a volume can be marked read by hand, and stays marked after a reload', async () => {
-    await readBtn('Saga １', false).click();
-    await readBtn('Saga １', true).waitFor();
-    ok((await readBtn('Saga １', true).getAttribute('aria-pressed')) === 'true', 'not pressed');
+    await setRead('Saga １', true);
+    await isRead('Saga １', true);
     await page.reload();
     await page.locator('.lib').waitFor();
     await page.locator('.card.series').waitFor();
     await openSeries();
-    await readBtn('Saga １', true).waitFor();
-    await readBtn('Saga ２', false).waitFor();
+    await isRead('Saga １', true);
+    await isRead('Saga ２', false);
   });
 
   await step('a volume marked read is not offered under "Continue reading"', async () => {
@@ -91,8 +97,8 @@ async (page, ctx = {}) => {
     await page.locator('.card.series').waitFor();
     ok((await page.locator('.shelf-row .card-title').count()) === 0, 'the read volume is on the shelf');
     await openSeries();
-    await readBtn('Saga １', true).click();
-    await readBtn('Saga １', false).waitFor();
+    await setRead('Saga １', false);
+    await isRead('Saga １', false);
   });
 
   await step('finishing a volume offers the next one, and the offer opens it', async () => {

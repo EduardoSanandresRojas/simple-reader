@@ -4,6 +4,3 @@ export function titleHue(title: string): number {
   for (const ch of title) n = (n * 31 + ch.codePointAt(0)!) % 360;
   return n;
 }
-
-/** First visible character of the title (a whole code point, so emoji and kanji survive). */
-export const coverInitial = (title: string): string => [...title.trim()][0]?.toUpperCase() ?? '?';

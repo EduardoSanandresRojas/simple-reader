@@ -2,6 +2,11 @@
 // Plain Playwright code like the other specs: run through e2e/run-annotations.mjs.
 async (page, ctx = {}) => {
   const BASE = ctx.BASE ?? 'http://localhost:5199/';
+  /** Opens the options menu of a book (the first one without a title) and picks `item`. */
+  const cardAction = async (title, item) => {
+    await (title ? page.getByRole('button', { name: `Options for ${title}`, exact: true }) : page.locator('.card-more').first()).click();
+    await page.locator('dialog.card-menu').getByRole('button', { name: item, exact: true }).click();
+  };
   const FIX = String(ctx.ROOT).split('\\').join('/').replace(/\/*$/, '/') + 'src/reader/fixtures/';
   const results = [];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,7 +169,7 @@ async (page, ctx = {}) => {
   });
 
   await step('removing a book removes its cached text too', async () => {
-    await page.getByRole('button', { name: `Remove ${PDF}`, exact: true }).click();
+    await cardAction(PDF, 'Remove from library');
     await page.locator('.card.confirming .confirm .danger').click();
     await until(async () => Object.keys(await textFiles()).length === 1, 'the PDF text to be removed');
     await until(async () => (await page.locator('.card').count()) === 2, 'the PDF card to leave the grid');
