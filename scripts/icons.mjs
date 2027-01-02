@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { launchChromium, loadPlaywright } from '../e2e/support.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const MARKER = '#ffcf24';
+const BRAND = '#35c27a';
 const INK = '#17181c';
 const PAPER = '#ffffff';
 
@@ -19,7 +19,7 @@ const mark = (left = INK, right = PAPER) => `<g transform="translate(9 13)" stro
   </g>`;
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">\n  ${body}\n</svg>\n`;
 const scaled = (k, body) => `<g transform="translate(256 256) scale(${k}) translate(-256 -256)">${body}</g>`;
-const ground = (radius) => `<rect width="512" height="512" rx="${radius}" fill="${MARKER}"/>\n  `;
+const ground = (radius) => `<rect width="512" height="512" rx="${radius}" fill="${BRAND}"/>\n  `;
 
 const rounded = svg(ground(114) + mark());
 const square = svg(ground(0) + mark()); // iOS cuts the corners itself: a rounded icon would show them twice
@@ -49,7 +49,7 @@ await png(join(tmp, 'icon.png'), rounded, 1024);
 await png(join(tmp, 'foreground.png'), foreground(), 1024);
 await png(join(tmp, 'mono.png'), foreground('#fff', '#fff'), 1024);
 await browser.close();
-writeFileSync(join(tmp, 'icons.json'), JSON.stringify({ default: 'icon.png', bg_color: MARKER, android_fg: 'foreground.png', android_monochrome: 'mono.png', android_fg_scale: 100 }));
+writeFileSync(join(tmp, 'icons.json'), JSON.stringify({ default: 'icon.png', bg_color: BRAND, android_fg: 'foreground.png', android_monochrome: 'mono.png', android_fg_scale: 100 }));
 const out = join(ROOT, 'src-tauri/icons');
 execFileSync(process.execPath, [join(ROOT, 'node_modules/@tauri-apps/cli/tauri.js'), 'icon', join(tmp, 'icons.json'), '-o', out], { stdio: 'inherit', cwd: ROOT });
 if (readdirSync(out).includes('ios')) rmSync(join(out, 'ios'), { recursive: true }); // no iOS app: iPhone and iPad install the web app
