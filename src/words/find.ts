@@ -13,9 +13,12 @@ export interface WordIndex {
   irregular: Record<string, string>;
 }
 
+/** Lower case, and one kind of apostrophe. */
+const plain = (s: string) => s.toLowerCase().replaceAll('’', "'");
+
 export function indexWords(saved: SavedWord[], irregular: Record<string, string> = {}): WordIndex {
   const live = saved.filter((w) => !w.deleted);
-  const latin = live.filter((w) => w.lang !== 'ja').map((w) => w.word.toLowerCase());
+  const latin = live.filter((w) => w.lang !== 'ja').map((w) => plain(w.word));
   return {
     words: new Set(latin.filter((w) => !w.includes(' '))),
     phrases: latin.filter((w) => w.includes(' ')),
@@ -32,11 +35,11 @@ const LETTERS = /[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*/gu;
 /** `tokens` are the morphemes of `text`, needed only for Japanese. */
 export function findSaved(text: string, index: WordIndex, tokens: readonly (WordToken & { basic_form?: string })[] = []): TextRange[] {
   const out: TextRange[] = [];
-  const lower = text.toLowerCase();
+  const lower = plain(text);
   const sameLength = lower.length === text.length; // a few letters grow when lowered, and the offsets would be off
   if (index.words.size) {
     for (const m of text.matchAll(LETTERS)) {
-      const word = m[0].toLowerCase().replaceAll('’', "'");
+      const word = plain(m[0]);
       const irregular = Object.hasOwn(index.irregular, word) ? [index.irregular[word]!] : [];
       if ([word, ...irregular, ...stems(word)].some((w) => index.words.has(w))) out.push({ start: m.index, end: m.index + m[0].length });
     }

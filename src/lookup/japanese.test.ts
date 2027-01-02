@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { setDictBase } from './ja';
+import { setDictBase, tokenize } from './ja';
 import { type Jmdict, parseJmdict } from './jmdict';
 import { lookupJapaneseLocal } from './japanese';
 
@@ -10,6 +10,7 @@ let dict: Jmdict;
 beforeAll(async () => {
   setDictBase(fileURLToPath(new URL('../../public/dict/', import.meta.url)));
   dict = await parseJmdict(new Uint8Array(readFileSync(fileURLToPath(new URL('../../public/dict/jmdict.json.gz', import.meta.url)))));
+  await tokenize('あ'); // the dictionary takes seconds to load on a busy machine
 }, 60_000);
 
 describe('lookupJapaneseLocal', () => {

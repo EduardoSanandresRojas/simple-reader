@@ -181,6 +181,8 @@ export interface ReaderHandle {
   here(): { location: string; text: string; label?: string };
   /** Whether the page on screen turns right to left: the keys and the edge zones follow it. EPUB: the direction foliate detected for the section; PDF: false; comics: their setting. */
   rtl(): boolean;
+  /** EPUB: whether the chapter on screen is one long page to scroll. */
+  scrolls?(): boolean;
   destroy(): void;
 }
 

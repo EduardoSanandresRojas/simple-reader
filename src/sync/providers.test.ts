@@ -35,6 +35,7 @@ describe('readSetup: what the user copied', () => {
     ['Backblaze', `bucket: my-books\nkeyID: ${b2Key}\napplicationKey: ${b2Secret}\ns3.us-west-004.backblazeb2.com`, { endpoint: 'https://s3.us-west-004.backblazeb2.com', bucket: 'my-books', accessKeyId: b2Key, secretAccessKey: b2Secret }],
     ['the AWS keys alone', `AKIAABCDEFGHIJKLMNOP,${awsSecret}`, { accessKeyId: 'AKIAABCDEFGHIJKLMNOP', secretAccessKey: awsSecret }],
     ['the Tigris variables', 'AWS_ACCESS_KEY_ID=tid_abc_DEF\nAWS_SECRET_ACCESS_KEY=tsec_x+y/z\nBUCKET_NAME=books', { endpoint: 'https://t3.storage.dev', bucket: 'books', accessKeyId: 'tid_abc_DEF', secretAccessKey: 'tsec_x+y/z' }],
+    ['keys beside an address with a stray %', `https://example.com/50%off AKIAABCDEFGHIJKLMNOP`, { accessKeyId: 'AKIAABCDEFGHIJKLMNOP' }],
     ['something else', 'hello, this is not a key', {}],
   ])('%s', (_n, text, want) => expect(readSetup(text)).toEqual(want));
 

@@ -75,7 +75,7 @@ export function readEndpoint(text: string): Place | undefined {
   } catch {
     return undefined;
   }
-  const inPath = decodeURIComponent(url.pathname.split('/')[1] ?? '') || undefined;
+  const inPath = url.pathname.split('/')[1] || undefined; // as it is: a bucket's name needs no escapes
   for (const [id, pattern, read] of HOSTS) {
     const m = url.hostname.match(pattern);
     if (!m) continue;

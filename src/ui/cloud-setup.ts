@@ -47,7 +47,7 @@ export function openCloudSetup(host: HTMLElement, current: R2Config, onDone: () 
   }
 
   const copyRule = () => h('button', { class: 'btn small', type: 'button', onclick: () =>
-    void navigator.clipboard.writeText(describeCors()).then(() => toast('Rule copied'), () => toast("Couldn't copy the rule.", 'error')) }, icon('copy'), 'Copy the rule');
+    void navigator.clipboard.writeText(provider.id === 'b2' ? `{ "CORSRules": ${describeCors()} }` : describeCors()).then(() => toast('Rule copied'), () => toast("Couldn't copy the rule.", 'error')) }, icon('copy'), 'Copy the rule');
 
   function choose(p: Provider, byHand: boolean) {
     // The address of another service does not fit this one; what the user pasted does.
@@ -70,6 +70,7 @@ export function openCloudSetup(host: HTMLElement, current: R2Config, onDone: () 
     };
     const missing = FIELDS.find(([key]) => !cfg[key]);
     if (missing) return say(`${missing[1]} is missing.`, true);
+    if (!/^[\w.-]+$/.test(cfg.bucket)) return say('That is not the name of a bucket.', true); // it becomes part of the address
     connectBtn.disabled = true;
     say('Checking the bucket...');
     try {

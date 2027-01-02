@@ -52,7 +52,13 @@ async function lookupLatin(word: string, context: string): Promise<LookupResult>
   let lang: 'en' | 'es' | 'other' | undefined = guessLatinLang(word, context);
   let translation: Translation | undefined;
   if (!lang) {
-    translation = await translate(word, 'auto');
+    try {
+      translation = await translate(word, 'auto');
+    } catch (e) {
+      const local = await findLocally(word);
+      if (local) return offlineEnglish(word, local);
+      throw e;
+    }
     lang = translation.detected === 'es' || translation.detected === 'en' ? translation.detected : 'other';
   }
 
@@ -63,12 +69,15 @@ async function lookupLatin(word: string, context: string): Promise<LookupResult>
 
   const wanted = lang === 'en' && !isPhrase;
   // Loaded on every English lookup, so that it is on the device the day there is no connection.
-  const local = wanted ? await loadEnEs().then((d) => findEnglish(d, word), () => undefined) : undefined;
-  if (local && navigator.onLine === false) return offlineEnglish(word, local);
+  const dictionary = wanted ? findLocally(word) : undefined;
+  const offline = navigator.onLine === false && (await dictionary);
+  if (offline) return offlineEnglish(word, offline);
   const [t, extract] = await Promise.allSettled([
     translation ?? translate(word, lang === 'en' ? 'en' : 'auto'),
     wanted ? fetchExtract(word) : Promise.resolve(''),
   ]);
+  // The first time it is a 1 MB download: an answer that is already here does not wait long for it.
+  const local = await (t.status === 'fulfilled' ? Promise.race([dictionary, new Promise<undefined>((r) => setTimeout(r, 1500))]) : dictionary);
   if (t.status === 'rejected' && local) return offlineEnglish(word, local);
   if (t.status === 'rejected' && extract.status === 'rejected') throw asLookupError(t.reason);
   const defs = extract.status === 'fulfilled' ? parseDefinitions(extract.value, 'Inglés') : [];
@@ -83,6 +92,7 @@ async function lookupLatin(word: string, context: string): Promise<LookupResult>
   };
 }
 
+const findLocally = (word: string) => loadEnEs().then((d) => findEnglish(d, word), () => undefined);
 const offlineEnglish = (word: string, { base, translation, definitions }: EnglishEntry): LookupResult =>
   ({ word, lang: 'en', ...(base ? { base } : {}), translation, definitions, source: 'WikDict' });
 

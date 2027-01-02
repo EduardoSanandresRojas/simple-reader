@@ -92,6 +92,37 @@ async (page, env = {}) => {
     if (env.SHOTS) await page.screenshot({ path: `${env.SHOTS}/scrolled.png` });
   });
 
+  await step('scrolling past either end of the book, or sideways, does nothing and leaves the book working', async () => {
+    const first = await section();
+    const wheel = async (x, y, times = 1) => { for (let i = 0; i < times; i++) { await page.mouse.wheel(x, y); await sleep(350); } };
+    await wheel(0, -4000, 3); // the top of the chapter, and on past the start of the book
+    await wheel(300, 0, 2);
+    eq([await section(), await renderer((r) => r.start)], [first, 0], 'still at the start');
+    const last = await renderer((r) => r.sections.length - 1);
+    for (let i = 0; i < 80 && (await section()) < last; i++) await wheel(0, 4000);
+    eq(await section(), last, 'the last chapter');
+    await wheel(0, 4000, 4);
+    eq(await section(), last, 'still the last chapter');
+    eq(await page.locator('.pct').textContent(), '100%', 'progress at the end');
+    for (let i = 0; i < 80 && (await section()) > first; i++) await wheel(0, -4000);
+    eq(await section(), first, 'back at the first chapter');
+  });
+
+  await step('a chapter shorter than the window turns from the blank space below it, one chapter a flick', async () => {
+    await page.setViewportSize({ width: 1280, height: 4400 });
+    await sleep(800);
+    const [index, height] = [await section(), await renderer((r) => r.viewSize)];
+    ok(height < 4200, 'chapter height ' + height);
+    await page.mouse.move(640, 4300);
+    for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 120); await sleep(30); }
+    await sleep(600);
+    eq(await section(), index + 1, 'one chapter on');
+    await page.mouse.wheel(0, -120);
+    await until(async () => (await section()) === index, 'back');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await sleep(500);
+  });
+
   await step('the choices survive a reload, and pages come back with Pages', async () => {
     await page.reload();
     await until(async () => styleOf('fontFamily'), 'text', 20000);

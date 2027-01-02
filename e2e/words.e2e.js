@@ -125,5 +125,17 @@ async (page, env = {}) => {
     eq(await marked(), [], 'underlines');
   });
 
+  await step('the star saves a word that a late sync brought meanwhile, it does not remove it', async () => {
+    await select('lighthouse');
+    await star('Save word').waitFor({ timeout: 20000 });
+    await page.evaluate(async () => {
+      const { updateWords } = await import('/src/words/store.ts');
+      await updateWords((all) => all.map((w) => (w.word === 'lighthouse' ? { ...w, deleted: undefined, updatedAt: w.updatedAt + 1 } : w)));
+    });
+    await star('Save word').click();
+    await star('Remove saved word').waitFor();
+    await until(async () => (await marked()).length, 'underlines');
+  });
+
   return { passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
 }

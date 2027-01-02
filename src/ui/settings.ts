@@ -1,6 +1,7 @@
 import type { BookFormat, FontChoice, FuriganaMode, Margins, PageLayout, ReaderSettings, TextDirection, Theme } from '../types';
 import { storage } from '../storage/index';
 import { autoSyncOn, isConfigured, loadR2, setAutoSync } from '../sync/config';
+import { setupCode } from '../sync/providers'; // not on demand: Safari only copies right after the tap
 import { h, iconButton, icon, sheet, toast } from './dom';
 import { MAX_FONT, MIN_FONT, stepFontSize } from './reading';
 
@@ -75,7 +76,6 @@ export function createSettings(
     });
   } });
   const codeBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
-    const { setupCode } = await import('../sync/providers');
     try {
       await navigator.clipboard.writeText(setupCode(cfg));
       say('Code copied. Paste it on the other device, in Settings, Set up cloud backup. It holds your keys: do not share it, and delete the message you send it in.');

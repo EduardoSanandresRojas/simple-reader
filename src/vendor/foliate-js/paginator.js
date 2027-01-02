@@ -973,7 +973,10 @@ export class Paginator extends HTMLElement {
 
         const index = this.#index
         const detail = { reason, range, index }
-        if (this.scrolled) detail.fraction = this.start / this.viewSize
+        if (this.scrolled) {
+            detail.fraction = this.start / this.viewSize
+            detail.size = (this.viewSize - this.end > 2 ? this.end / this.viewSize : 1) - detail.fraction // simple-reader patch: or the end is never reached
+        }
         else if (this.pages > 0) {
             const { page, pages } = this
             this.#header.style.visibility = page > 1 ? 'visible' : 'hidden'
@@ -1078,8 +1081,11 @@ export class Paginator extends HTMLElement {
         this.#locked = true
         const prev = dir === -1
         const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
-        if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
+        // simple-reader patch: in scrolled mode this is also asked past the ends of the book, where going on would throw and
+        // leave the lock on for good.
+        const index = this.#adjacentIndex(dir)
+        if (shouldGo && index != null) await this.#goTo({
+            index,
             anchor: prev ? () => 1 : () => 0,
         })
         if (shouldGo || !this.hasAttribute('animated')) await wait(100)

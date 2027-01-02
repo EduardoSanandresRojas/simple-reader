@@ -73,6 +73,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   let place: string | undefined; // the start of the page the user last went to, whatever re-laid it out since
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing = opts.settings.writing;
+  let lastWheel = 0; // of every chapter: the inertia of a flick goes on in the one it lands on
   let reloads = 0; // writing changes whose section is not shown again yet
   // Page turns, jumps and the re-load after a writing change run one after another: foliate loses its place
   // when a turn starts while a section is still loading.
@@ -103,6 +104,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   applyLayout();
   resizes.observe(container);
   setHighlightStyle(view, opts.settings);
+  turnChapterPastTheEdge(view.renderer, document);
 
   const contentsOf = (match: (c: any) => boolean) => view.renderer.getContents().find(match);
   const paint = async (a: Annotation) => {
@@ -171,7 +173,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
     });
     opts.onDocLoad?.(doc);
     void markWords(doc.body, words);
-    turnChapterPastTheEdge(doc);
+    turnChapterPastTheEdge(doc, doc);
     installWordSelect(doc, (e) => !!view.renderer.getContents().find((c: any) => c.doc === doc)?.overlayer?.hitTest(e)[0]);
     // Debounced so the popup waits for the drag/handles to settle instead of firing per character.
     doc.addEventListener('selectionchange', () => {
@@ -186,22 +188,23 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   /**
    * A scrolled chapter ends at its last line: foliate shows one section at a time. Scrolling on from there goes to the next
    * one (or back, from the top). It takes a gesture that starts at the edge, so the one that arrives there does not skip ahead.
+   * `target` is a chapter, or foliate's page around it: a short chapter leaves most of the window to that one.
    */
-  function turnChapterPastTheEdge(doc: Document) {
+  function turnChapterPastTheEdge(target: Document | HTMLElement, doc: Document) {
     const r = view.renderer;
     const atEdge = (dir: number) => r.scrolled && (dir > 0 ? r.viewSize - r.end <= 2 : r.start <= 0);
-    const turn = (dir: number) => void serial(() => (dir > 0 ? view.next() : view.prev()));
-    let lastWheel = 0;
-    doc.addEventListener('wheel', (e) => {
-      const fresh = e.timeStamp - lastWheel > 250;
-      lastWheel = e.timeStamp;
-      if (fresh && !e.ctrlKey && atEdge(e.deltaY)) turn(e.deltaY);
+    const turn = (dir: number) => void serial(() => (dir > 0 ? view.next() : view.prev())).finally(() => (lastWheel = performance.now()));
+    const on = target as HTMLElement;
+    on.addEventListener('wheel', (e) => {
+      const fresh = performance.now() - lastWheel > 250;
+      lastWheel = performance.now();
+      if (fresh && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && atEdge(e.deltaY)) turn(e.deltaY);
     }, { passive: true });
     let from: { y: number; end: boolean; start: boolean } | undefined;
-    doc.addEventListener('touchstart', (e) => {
+    on.addEventListener('touchstart', (e) => {
       from = e.touches.length === 1 ? { y: e.touches[0]!.screenY, end: atEdge(1), start: atEdge(-1) } : undefined;
     }, { passive: true });
-    doc.addEventListener('touchend', (e) => {
+    on.addEventListener('touchend', (e) => {
       const up = from ? from.y - e.changedTouches[0]!.screenY : 0;
       if (Math.abs(up) > 50 && (up > 0 ? from!.end : from!.start) && doc.getSelection()?.isCollapsed !== false) turn(up);
       from = undefined;
@@ -262,7 +265,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
       view.renderer.setStyles(epubCss(s));
       settings = s;
       setHighlightStyle(view, s);
-      if (s.writing === writing) return void relayout();
+      if (s.writing === writing) return relayout();
       writing = s.writing;
       return reloadAt(place, applyLayout); // resolves once the section is shown again, when its direction is known
     },
@@ -293,6 +296,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
     // Read now, not cached. The book's page progression wins: a light novel's image pages are horizontal, but the
     // keys must not flip on them. Otherwise foliate's direction for the section on screen decides.
     rtl: () => writing === 'book' && (book.dir === 'rtl' || view.renderer.direction.writingMode === 'vertical-rl' || view.renderer.direction.rtl),
+    scrolls: () => !!view.renderer.scrolled,
     destroy() {
       clearTimeout(timer);
       clearTimeout(resizeTimer);

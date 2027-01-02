@@ -56,6 +56,11 @@ describe('findSaved: where the saved words are in a text', () => {
     expect(found('She thought of Running; he runs. A prune. They give up, give upon.')).toEqual(['thought', 'Running', 'runs', 'give up']);
   });
 
+  it('takes a typographic apostrophe for a plain one', () => {
+    const dont = indexWords(save([], result({ word: 'don’t', base: undefined }), 1));
+    expect([findSaved('I don’t.', dont), findSaved("I don't.", dont)]).toEqual([[{ start: 2, end: 7 }], [{ start: 2, end: 7 }]]);
+  });
+
   it('finds Japanese words by the dictionary form of each morpheme', () => {
     const tokens = [
       { surface_form: '肉', word_position: 1, basic_form: '肉' }, { surface_form: 'を', word_position: 2, basic_form: 'を' },

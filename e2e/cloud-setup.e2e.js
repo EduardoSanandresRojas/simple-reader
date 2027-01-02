@@ -74,6 +74,9 @@ async (page, env = {}) => {
     await setup.getByRole('button', { name: 'Copy the rule' }).click();
     const rule = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
     ok(rule[0].AllowedOrigins.includes(new URL(BASE).origin) && rule[0].AllowedOrigins.includes('http://tauri.localhost'), 'origins of the rule: ' + rule[0].AllowedOrigins);
+    await setup.getByRole('radio', { name: /^Backblaze/ }).check();
+    await setup.getByRole('button', { name: 'Copy the rule' }).click();
+    await until(async () => JSON.parse(await page.evaluate(() => navigator.clipboard.readText())).CORSRules?.length === 1, 'the rule as the AWS command takes it');
     await setup.getByRole('radio', { name: /^Storj/ }).check();
     eq(await setup.getByRole('button', { name: 'Copy the rule' }).count(), 0, 'Storj needs no rule');
     eq(await setup.getByLabel('Endpoint, account ID or region').inputValue(), 'https://gateway.storjshare.io', 'endpoint');
@@ -86,6 +89,10 @@ async (page, env = {}) => {
     await setup.getByLabel('Bucket', { exact: true }).fill('shelf');
     await setup.getByLabel('Access key ID').fill(KEY);
     await setup.getByLabel('Secret access key').fill(SECRET);
+    await setup.getByLabel('Bucket', { exact: true }).fill('evil.example/');
+    await setup.getByRole('button', { name: 'Connect' }).click();
+    eq(await status(), 'That is not the name of a bucket.', 'bucket name');
+    await setup.getByLabel('Bucket', { exact: true }).fill('shelf');
     refuse = true;
     await setup.getByRole('button', { name: 'Connect' }).click();
     await until(async () => /403.*check the keys/.test(await status()), 'the refusal');

@@ -68,7 +68,8 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
     remove: (id) => commit(removeAnnotation(items, id, Date.now())),
     isSaved: (r) => isSaved(words, r),
     async toggleWord(r, sel) {
-      words = await updateWords((all) => toggleWord(all, r, { sentence: sel.context, book }, Date.now()));
+      const shown = isSaved(words, r); // a late sync may have changed the stored list since: the press means what the star showed
+      words = await updateWords((all) => (isSaved(all, r) === shown ? toggleWord(all, r, { sentence: sel.context, book }, Date.now()) : all));
       handle?.setWords?.(words);
     },
   });
@@ -131,7 +132,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   const edgeR = h('div', { class: 'edge edge-r', 'aria-hidden': 'true', onclick: () => turn(flipped() ? -1 : 1) });
   function drawEdges() {
     const f = flipped();
-    view.classList.toggle('scrolls', book.format === 'epub' && app.settings.scrolled && !f);
+    view.classList.toggle('scrolls', !!handle?.scrolls?.());
     edgeL.dataset.turn = f ? 'next' : 'prev';
     edgeR.dataset.turn = f ? 'prev' : 'next';
     edgeL.replaceChildren(icon(f ? 'next' : 'back'));
