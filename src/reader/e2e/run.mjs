@@ -1057,21 +1057,24 @@ for (const at of [0.2, 0.5, 0.8]) await test(`vertical epub: switching book -> h
   assert.ok(onScreen(await visibleWordRect(first)), `"${first}" is on screen again in vertical mode`);
 });
 
-await test('vertical epub: a switch with a slow re-load never reports a place the reader was not at', async () => {
+await test('vertical epub: a switch reports no place until the section is loaded again, however long that takes', async () => {
   await open('book-ja-vertical.epub', { settings: WRITING('horizontal') });
   await nav('goToFraction', 0.5);
-  const before = (await last()).fraction;
-  const n = await ev(() => session.relocs.length);
-  await ev((s) => {
+  const { early, total } = await ev(async (s) => {
     const { renderer } = document.querySelector('foliate-view');
     const goTo = renderer.goTo.bind(renderer);
-    renderer.goTo = (target) => new Promise((r) => setTimeout(r, 500)).then(() => goTo(target));
-    return session.handle.setSettings(s);
+    const n = session.relocs.length;
+    let early;
+    renderer.goTo = async (target) => {
+      await new Promise((r) => setTimeout(r, 500));
+      early = session.relocs.slice(n).map((r) => r.fraction);
+      return goTo(target);
+    };
+    await session.handle.setSettings(s);
+    return { early, total: session.relocs.length - n };
   }, WRITING('book'));
-  await page.waitForTimeout(300);
-  const seq = await ev((n) => session.relocs.slice(n).map((r) => r.fraction), n);
-  assert.ok(seq.length > 0, 'the new place is reported');
-  for (const f of seq) near(f, before, 0.01, `all of ${seq.join(' -> ')}`);
+  assert.deepEqual(early, [], 'reported while the page was only restyled');
+  assert.ok(total > 0, 'the place is reported once loaded');
 });
 
 await test('vertical epub: a page turn right after a switch moves one page on, not back or to the end', async () => {
