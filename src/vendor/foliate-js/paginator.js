@@ -443,6 +443,7 @@ export class Paginator extends HTMLElement {
     #index = -1
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
+    #anchoredAt = 0
     #locked = false // while true, prevent any further navigation
     #styles
     #styleMap = new WeakMap()
@@ -561,9 +562,11 @@ export class Paginator extends HTMLElement {
         this.#observer.observe(this.#container)
         this.#container.addEventListener('scroll', () => this.dispatchEvent(new Event('scroll')))
         this.#container.addEventListener('scroll', debounce(() => {
-            if (this.scrolled) {
-                if (this.#justAnchored) this.#justAnchored = false
-                else this.#afterScroll('scroll')
+            if (this.scrolled && this.#view) {
+                // simple-reader patch: going to where the page already was fires no scroll, and the user's next one is not its echo.
+                const echo = this.#justAnchored && Math.abs(this.start - this.#anchoredAt) <= 1
+                this.#justAnchored = false
+                if (!echo) this.#afterScroll('scroll')
             }
         }, 250))
 
@@ -623,7 +626,7 @@ export class Paginator extends HTMLElement {
         })
 
         this.#mediaQueryListener = () => {
-            if (!this.#view) return
+            if (!this.#view?.document?.defaultView) return // simple-reader: its page may still be loading
             this.#background.style.background = getBackground(this.#view.document)
         }
         this.#mediaQuery.addEventListener('change', this.#mediaQueryListener)
@@ -969,11 +972,17 @@ export class Paginator extends HTMLElement {
         // don't set new anchor if relocation was to scroll to anchor
         if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
             this.#anchor = range
-        else this.#justAnchored = true
+        else {
+            this.#justAnchored = true
+            this.#anchoredAt = this.start
+        }
 
         const index = this.#index
         const detail = { reason, range, index }
-        if (this.scrolled) detail.fraction = this.start / this.viewSize
+        if (this.scrolled) {
+            detail.fraction = this.start / this.viewSize
+            detail.size = (this.viewSize - this.end > 2 ? this.end / this.viewSize : 1) - detail.fraction // simple-reader patch: or the end is never reached
+        }
         else if (this.pages > 0) {
             const { page, pages } = this
             this.#header.style.visibility = page > 1 ? 'visible' : 'hidden'
@@ -1078,8 +1087,11 @@ export class Paginator extends HTMLElement {
         this.#locked = true
         const prev = dir === -1
         const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
-        if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
+        // simple-reader patch: in scrolled mode this is also asked past the ends of the book, where going on would throw and
+        // leave the lock on for good.
+        const index = this.#adjacentIndex(dir)
+        if (shouldGo && index != null) await this.#goTo({
+            index,
             anchor: prev ? () => 1 : () => 0,
         })
         if (shouldGo || !this.hasAttribute('animated')) await wait(100)

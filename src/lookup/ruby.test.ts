@@ -4,7 +4,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { setDictBase, tokenize } from './ja';
 import { rubyHtml, segment } from './ruby';
 
-beforeAll(() => setDictBase(fileURLToPath(new URL('../../public/dict/', import.meta.url))), 60_000);
+beforeAll(async () => {
+  setDictBase(fileURLToPath(new URL('../../public/dict/', import.meta.url)));
+  await tokenize('あ'); // the dictionary takes seconds to load on a busy machine
+}, 60_000);
 
 const furigana = async (text: string) => rubyHtml(await tokenize(text), 'furigana');
 const romaji = async (text: string) => rubyHtml(await tokenize(text), 'romaji');

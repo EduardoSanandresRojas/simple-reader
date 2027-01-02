@@ -1,6 +1,7 @@
-import type { FuriganaMode, PageLayout, R2Config, ReaderSettings, TextDirection, Theme } from '../types';
+import type { BookFormat, FontChoice, FuriganaMode, Margins, PageLayout, ReaderSettings, TextDirection, Theme } from '../types';
 import { storage } from '../storage/index';
-import { autoSyncOn, loadR2, saveR2, setAutoSync } from '../sync/config';
+import { autoSyncOn, isConfigured, loadR2, setAutoSync } from '../sync/config';
+import { setupCode } from '../sync/providers'; // not on demand: Safari only copies right after the tap
 import { h, iconButton, icon, sheet, toast } from './dom';
 import { MAX_FONT, MIN_FONT, stepFontSize } from './reading';
 
@@ -13,13 +14,17 @@ export interface App {
 
 const THEMES: [Theme, string][] = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia']];
 const LAYOUTS: [PageLayout, string][] = [['auto', 'Auto'], ['single', 'One page']];
+const FONTS: [FontChoice, string][] = [['book', "Book's"], ['serif', 'Serif'], ['sans', 'Sans']];
+const SPACINGS: [number, string][] = [[0, "Book's"], [150, '1.5'], [180, '1.8'], [210, '2.1']];
+const MARGINS: [Margins, string][] = [['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']];
+const FLOWS: [boolean, string][] = [[false, 'Pages'], [true, 'Scroll']];
 const MODES: [FuriganaMode, string][] = [['off', 'Off'], ['furigana', 'Furigana'], ['romaji', 'Romaji']];
 
 const WRITINGS: [TextDirection, string][] = [['book', 'As in the book'], ['horizontal', 'Horizontal (left to right)']];
 
 export function createSettings(
   app: App,
-  opts: { onRestored?: () => void; comic?: boolean; writing?: { value: TextDirection; onChange: (w: TextDirection) => void } } = {},
+  opts: { onRestored?: () => void; /** The open book's; absent in the library, which shows every setting. */ format?: BookFormat; writing?: { value: TextDirection; onChange: (w: TextDirection) => void } } = {},
 ) {
   const dlg = sheet('sheet-settings', 'Settings');
 
@@ -34,14 +39,23 @@ export function createSettings(
   const smaller = h('button', { class: 'btn', type: 'button', 'aria-label': 'Smaller text', onclick: step(-1) }, h('span', { class: 'a-sm' }, 'A'));
   const larger = h('button', { class: 'btn', type: 'button', 'aria-label': 'Larger text', onclick: step(1) }, h('span', { class: 'a-lg' }, 'A'));
 
-  const layoutBtns = LAYOUTS.map(([l, name]) =>
-    h('button', { type: 'button', onclick: () => app.update({ layout: l }) }, name),
-  );
-  const layoutSection = h('section', {}, h('h3', {}, 'Page layout'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Page layout' }, ...layoutBtns),
+  /** A row of buttons for one setting. */
+  function choice<K extends keyof ReaderSettings>(key: K, label: string, options: [ReaderSettings[K], string][]) {
+    const btns = options.map(([v, name]) => h('button', { type: 'button', onclick: () => app.update({ [key]: v } as Partial<ReaderSettings>) }, name));
+    return {
+      el: h('div', { class: 'seg', role: 'group', 'aria-label': label }, ...btns),
+      show: (s: ReaderSettings) => options.forEach(([v], i) => btns[i]!.setAttribute('aria-pressed', String(s[key] === v))),
+    };
+  }
+  const layout = choice('layout', 'Page layout', LAYOUTS);
+  const flow = choice('scrolled', 'Reading mode', FLOWS);
+  const font = choice('font', 'Typeface', FONTS);
+  const spacing = choice('lineHeight', 'Line spacing', SPACINGS);
+  const margins = choice('margins', 'Margins', MARGINS);
+  const furigana = choice('furigana', 'Japanese reading', MODES);
+  const choices = [layout, flow, font, spacing, margins, furigana];
+  const layoutSection = h('section', {}, h('h3', {}, 'Page layout'), layout.el,
     h('p', { class: 'note' }, 'Auto shows two pages side by side on a wide window. PDFs always show one page.'));
-  const modeBtns = MODES.map(([m, name]) =>
-    h('button', { type: 'button', onclick: () => app.update({ furigana: m }) }, name),
-  );
   const rtlBox = h('input', { type: 'checkbox', onchange: (e: Event) => app.update({ rtl: (e.target as HTMLInputElement).checked }) });
   const rtlLabel = h('label', { class: 'check' }, rtlBox, 'Right to left');
   const webtoonBox = h('input', { type: 'checkbox', onchange: (e: Event) => app.update({ webtoon: (e.target as HTMLInputElement).checked }) });
@@ -50,26 +64,48 @@ export function createSettings(
   );
 
   // --- backup ---
-  const cfg = loadR2();
-  const field = (key: keyof R2Config, label: string, type = 'text') =>
-    h('label', { class: 'field' }, h('span', {}, label),
-      h('input', {
-        type, value: cfg[key], autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
-        oninput: (e: Event) => { cfg[key] = (e.target as HTMLInputElement).value.trim(); saveR2(cfg); },
-      }));
+  let cfg = loadR2();
   const status = h('p', { class: 'status', role: 'status' });
-  const corsPre = h('pre', {});
-  const hint = h('details', { class: 'cors', hidden: true },
-    h('summary', {}, 'Having trouble? CORS setup'),
-    corsPre,
-    h('button', { class: 'btn', type: 'button', onclick: async () => {
-      try { await navigator.clipboard.writeText(corsPre.textContent ?? ''); toast('Copied'); } catch { toast("Couldn't copy - select the text instead", 'error'); }
-    } }, icon('copy'), 'Copy'));
+  const where = h('p', {});
+  const setupBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    const { openCloudSetup } = await import('./cloud-setup');
+    openCloudSetup(dlg, cfg, () => {
+      cfg = loadR2();
+      showCloud();
+      say('Connected.');
+    });
+  } });
+  const codeBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(setupCode(cfg));
+      say('Code copied. Paste it on the other device, in Settings, Set up cloud backup. It holds your keys: do not share it, and delete the message you send it in.');
+    } catch {
+      say("Couldn't copy the code.", true);
+    }
+  } }, icon('copy'), 'Set up another device');
   const pushBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => run('push') }, 'Back up now');
   const pullBtn = h('button', { class: 'btn', type: 'button', onclick: () => run('pull') }, 'Restore');
   const importBtn = h('button', { class: 'btn', type: 'button', onclick: () => run('import') }, 'Import folders');
   const busyBtns = [pushBtn, pullBtn, importBtn];
   const autoBox = h('input', { type: 'checkbox', checked: autoSyncOn(), onchange: (e: Event) => setAutoSync((e.target as HTMLInputElement).checked) });
+
+  const cloud = h('div', { class: 'cloud' },
+    h('div', { class: 'row' }, pushBtn, pullBtn, importBtn),
+    h('p', { class: 'note' }, 'Import folders reads folders of books in the bucket, such as Series name/Vol 1.epub, and adds each one as a series.'),
+    h('label', { class: 'check' }, autoBox, 'Sync position, notes and saved words when you open and leave a book'),
+    h('div', { class: 'row' }, codeBtn));
+
+  function showCloud() {
+    const on = isConfigured(cfg);
+    cloud.hidden = !on;
+    setupBtn.textContent = on ? 'Change storage' : 'Set up cloud backup';
+    setupBtn.classList.toggle('primary', !on);
+    where.className = on ? 'cloud-on' : 'note';
+    where.replaceChildren(...(on
+      ? [icon('check'), `Connected to ${cfg.bucket}`]
+      : ['Keeps a copy of your library, positions, notes and words in storage you own, and brings them to your other devices.']));
+  }
+  showCloud();
 
   function say(text: string, isError = false) {
     status.textContent = text;
@@ -79,7 +115,6 @@ export function createSettings(
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function run(kind: 'push' | 'pull' | 'import') {
-    if (Object.values(cfg).some((v) => !v)) return say('Fill in all four fields first.', true);
     busyBtns.forEach((b) => (b.disabled = true));
     say(kind === 'push' ? 'Backing up...' : kind === 'pull' ? 'Restoring...' : 'Importing...');
     try {
@@ -105,13 +140,8 @@ export function createSettings(
         }
         if (books) opts.onRestored?.();
       }
-      hint.hidden = true;
     } catch (e) {
       const label = kind === 'push' ? 'Backup' : kind === 'pull' ? 'Restore' : 'Import';
-      // The hint goes up before the message: whoever sees the message finds the hint already there.
-      corsPre.textContent = (await import('../sync/r2')).describeCors();
-      hint.hidden = false;
-      hint.open = true;
       say(`${label} failed: ${e instanceof Error ? e.message : 'unknown error'}`, true);
     } finally {
       busyBtns.forEach((b) => (b.disabled = false));
@@ -123,25 +153,26 @@ export function createSettings(
       h('div', { class: 'set-head' }, h('h2', {}, 'Settings'), iconButton('close', 'Close settings', () => dlg.close())),
       h('section', {}, h('h3', {}, 'Theme'), h('div', { class: 'swatches' }, ...themeBtns)),
       h('section', {}, h('h3', {}, 'Text size'), h('div', { class: 'size-row' }, smaller, sizeLabel, larger)),
+      h('section', { class: 'choices', hidden: opts.format && opts.format !== 'epub' },
+        h('h3', {}, 'Typeface'), font.el,
+        h('h3', {}, 'Line spacing'), spacing.el,
+        h('h3', {}, 'Margins'), margins.el,
+        h('h3', {}, 'Reading mode'), flow.el,
+        h('p', { class: 'note' }, 'These four are for EPUB. Scroll shows a chapter as one long page; vertical Japanese keeps its pages.')),
       layoutSection,
-      h('section', { hidden: !opts.comic }, h('h3', {}, 'Comics'),
+      h('section', { hidden: opts.format !== 'cbz' }, h('h3', {}, 'Comics'),
         rtlLabel,
         h('label', { class: 'check' }, webtoonBox, 'Vertical scroll (webtoon)')),
       h('section', { hidden: !opts.writing }, h('h3', {}, 'Text direction'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Text direction' }, ...writingBtns),
         h('p', { class: 'note' }, 'Applies to this book only. Vertical books keep their direction unless you choose horizontal.')),
-      h('section', {}, h('h3', {}, 'Japanese reading'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Japanese reading' }, ...modeBtns)),
+      h('section', {}, h('h3', {}, 'Japanese reading'), furigana.el),
       h('section', {},
-        h('h3', {}, 'Backup (Cloudflare R2)'),
-        h('p', { class: 'note' }, 'Copies your library, progress and settings to your own bucket. Keys stay in this browser.'),
-        h('div', { class: 'fields' },
-          field('accountId', 'Account ID'), field('bucket', 'Bucket'),
-          field('accessKeyId', 'Access key ID'), field('secretAccessKey', 'Secret access key', 'password')),
-        h('label', { class: 'check' }, autoBox, 'Sync reading position and notes automatically'),
-        h('p', { class: 'note' }, 'When you open and when you leave a book. Needs the four fields above.'),
-        h('div', { class: 'row' }, pushBtn, pullBtn, importBtn),
-        h('p', { class: 'note' }, 'Reads folders in your bucket, e.g. Series name/Vol 1.epub, and adds them as a series.'),
-        status, hint),
+        h('h3', {}, 'Cloud backup'),
+        where,
+        cloud,
+        h('div', { class: 'row' }, setupBtn),
+        status),
     ),
   );
 
@@ -152,12 +183,11 @@ export function createSettings(
 
   function sync(s: ReaderSettings) {
     THEMES.forEach(([t], i) => themeBtns[i]!.setAttribute('aria-pressed', String(s.theme === t)));
-    LAYOUTS.forEach(([l], i) => layoutBtns[i]!.setAttribute('aria-pressed', String(s.layout === l)));
-    MODES.forEach(([m], i) => modeBtns[i]!.setAttribute('aria-pressed', String(s.furigana === m)));
+    choices.forEach((c) => c.show(s));
     rtlBox.checked = s.rtl;
     webtoonBox.checked = s.webtoon;
-    // A webtoon strip has no pages to lay out or turn over, so those settings are hidden for comics.
-    const paged = !(opts.comic && s.webtoon);
+    // A webtoon strip or a scrolled chapter has no pages to lay out or turn over, so those settings are hidden.
+    const paged = !(opts.format === 'cbz' && s.webtoon) && !(opts.format === 'epub' && s.scrolled);
     layoutSection.hidden = !paged;
     rtlLabel.hidden = !paged;
     sizeLabel.textContent = `${s.fontSize}%`;

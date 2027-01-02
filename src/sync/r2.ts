@@ -1,4 +1,4 @@
-// Optional backup/sync to the user's own Cloudflare R2 bucket (S3 API).
+// Optional backup/sync to the user's own bucket: Cloudflare R2 or another service with the S3 API (./providers.ts).
 // This file is only I/O (signing, HTTP, listing, copying). Every decision about
 // WHAT to copy lives in ./plan.ts. Credentials are never logged or put in errors.
 //
@@ -6,13 +6,18 @@
 import { AwsClient } from 'aws4fetch';
 import type { BookFormat, BookMeta, R2Config, Storage } from '../types';
 import { seriesFromKey } from '../library/series';
+import { WORDS_PATH } from '../words/model';
+import { regionOf } from './providers';
 import { planAnnotations, planSync, srcWins, type Direction, type Merge, type Snapshot } from './plan';
 
-/** The CORS rule the user must paste in the R2 dashboard (Bucket > Settings > CORS policy). */
+/** Where the app runs: the hosted version and the Windows and Android apps, which share one bucket. */
+const ORIGINS = ['https://eduardosanandresrojas.github.io', 'http://tauri.localhost'];
+
+/** The CORS rule the bucket needs, as the dashboards take it. */
 export function describeCors(origin?: string): string {
-  const o = origin ?? (globalThis as { location?: { origin?: string } }).location?.origin ?? 'https://YOUR-APP-ORIGIN';
+  const here = origin ?? (globalThis as { location?: { origin?: string } }).location?.origin;
   return JSON.stringify(
-    [{ AllowedOrigins: [o], AllowedMethods: ['GET', 'PUT', 'HEAD'], AllowedHeaders: ['*'], ExposeHeaders: ['ETag'], MaxAgeSeconds: 3600 }],
+    [{ AllowedOrigins: [...new Set([here, ...ORIGINS].filter(Boolean))], AllowedMethods: ['GET', 'PUT', 'HEAD'], AllowedHeaders: ['*'], ExposeHeaders: ['ETag'], MaxAgeSeconds: 3600 }],
     null,
     2,
   );
@@ -43,15 +48,15 @@ export function parseList(xml: string): { sizes: Record<string, number>; next?: 
   return { sizes: Object.fromEntries(entries.filter(([key]) => key)), next: text(xml, 'IsTruncated') === 'true' ? text(xml, 'NextContinuationToken') : undefined };
 }
 
-/** Path-style bucket URL: the custom endpoint when set (tests, other S3 servers), else R2's. */
+/** The bucket's address. Every service takes it in the path except Tigris, whose newer buckets only answer on their own host. */
 export function bucketUrl(cfg: R2Config): string {
   const host = cfg.endpoint ? cfg.endpoint.replace(/\/+$/, '') : `https://${cfg.accountId}.r2.cloudflarestorage.com`;
-  return `${host}/${cfg.bucket}`;
+  return host === 'https://t3.storage.dev' ? `https://${cfg.bucket}.t3.storage.dev` : `${host}/${cfg.bucket}`;
 }
 
 // --- the bucket ---------------------------------------------------------------------
 function bucket(cfg: R2Config) {
-  const client = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, service: 's3', region: 'auto' });
+  const client = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, service: 's3', region: regionOf(cfg.endpoint) });
   const base = bucketUrl(cfg);
   const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
@@ -60,15 +65,13 @@ function bucket(cfg: R2Config) {
     try {
       res = await fetch(await client.sign(url, { method, body: body as BodyInit | undefined }));
     } catch {
-      throw new Error(
-        'Could not reach R2 (network error). Most likely the bucket has no CORS rule for this app. ' +
-          'Add this in the R2 dashboard (bucket > Settings > CORS policy):\n' + describeCors(),
-      );
+      if (globalThis.navigator?.onLine === false) throw new Error('There is no internet connection.');
+      throw new Error('Could not reach the bucket. Check its name and endpoint, and that it has the CORS rule for this app.');
     }
     if (!res.ok && !(res.status === 404 && notFoundOk)) {
       const hint =
-        res.status === 403 ? ' (check the API token has Object Read & Write and the keys are right)' : res.status === 404 ? ' (bucket not found: check the bucket name)' : '';
-      throw new Error(`R2 ${method} failed: HTTP ${res.status}${hint}`);
+        res.status === 403 ? ' (check the keys, and that they can read and write this bucket)' : res.status === 404 ? ' (bucket not found: check the bucket name)' : '';
+      throw new Error(`The bucket refused (${method}): HTTP ${res.status}${hint}`);
     }
     return res;
   }
@@ -94,6 +97,15 @@ function bucket(cfg: R2Config) {
       await call('PUT', `${base}/${enc(path)}`, data);
     },
   };
+}
+
+/** Lists, writes and reads back a small file, so a setup that will not work says why before anything is saved. */
+export async function checkBucket(cfg: R2Config): Promise<void> {
+  const r2 = bucket(cfg);
+  const note = utf8.encode('simple-reader keeps your library in this bucket.\n');
+  await r2.list('simple-reader.txt');
+  await r2.put('simple-reader.txt', note);
+  if ((await r2.get('simple-reader.txt'))?.length !== note.length) throw new Error('The bucket did not give back what was written to it.');
 }
 
 // --- executor: snapshot both sides, ask the domain, copy ------------------------------
@@ -184,7 +196,8 @@ export async function pullFromR2(cfg: R2Config, storage: Storage): Promise<{ dow
 }
 
 /**
- * Syncs one book's reading position and notes with the bucket, both ways: the newest position wins and the notes merge.
+ * Syncs one book's reading position and notes, and the saved words, with the bucket, both ways: the newest position wins and
+ * the notes and words merge.
  * It never touches a book file or any other book, so it is cheap enough to run whenever a book is opened or closed.
  */
 export async function syncBookState(cfg: R2Config, storage: Storage, id: string): Promise<{ pulledProgress: boolean }> {
@@ -204,10 +217,12 @@ export async function syncBookState(cfg: R2Config, storage: Storage, id: string)
   } else if (here !== undefined && (there === undefined || srcWins(here, there))) {
     await r2.put(position, utf8.encode(here));
   }
-  const notes = `annotations/${id}.json`;
-  const merge = planAnnotations(notes, textOf(await storage.read(notes)), textOf(await r2.get(notes)));
-  if (merge?.remote) await r2.put(notes, utf8.encode(merge.text));
-  if (merge?.local) await writeNotes(storage, merge);
+  await Promise.all([`annotations/${id}.json`, WORDS_PATH].map(async (notes) => {
+    const remote = textOf(await r2.get(notes));
+    const merge = planAnnotations(notes, textOf(await storage.read(notes)), remote);
+    if (merge?.remote) await r2.put(notes, utf8.encode(merge.text));
+    if (merge?.local) await writeNotes(storage, merge);
+  }));
   return { pulledProgress };
 }
 
@@ -233,7 +248,7 @@ function parseMeta(data: Uint8Array | null): BookMeta | undefined {
  */
 export async function listCloudBooks(cfg: R2Config, haveIds: ReadonlySet<string>): Promise<BookMeta[]> {
   const r2 = bucket(cfg);
-  const withFile = new Set(Object.entries(await r2.list('books/')).filter(([, size]) => size > 0).map(([key]) => idOfKey(key)));
+  const withFile = new Set(Object.entries(await r2.list('books/')).filter(([key, size]) => size > 0 && !key.endsWith('.mokuro')).map(([key]) => idOfKey(key)));
   const ids = Object.keys(await r2.list('meta/')).map(idOfKey).filter((id) => withFile.has(id) && !haveIds.has(id));
   const found: BookMeta[] = [];
   await pool(ids, PARALLEL, async (id) => {
@@ -251,11 +266,13 @@ export async function downloadCloudBook(cfg: R2Config, storage: Storage, meta: B
   const r2 = bucket(cfg);
   const file = await r2.get(`books/${meta.id}.${meta.format}`);
   if (!file?.length) throw new Error('That book is no longer in the bucket.');
+  const text = meta.format === 'cbz' ? await r2.get(`books/${meta.id}.mokuro`) : null;
   const extras = [`progress/${meta.id}.json`, `annotations/${meta.id}.json`, `meta/${meta.id}.json`];
   const bodies = [] as (Uint8Array | null)[];
   for (const path of extras) bodies.push(await r2.get(path));
   if (!bodies[2]) throw new Error('That book is no longer in the bucket.');
   await storage.write(`books/${meta.id}.${meta.format}`, file);
+  if (text) await storage.write(`books/${meta.id}.mokuro`, text);
   await storage.write(`origin/${meta.id}`, '');
   for (const [i, path] of extras.entries()) if (bodies[i]) await storage.write(path, bodies[i]!);
 }

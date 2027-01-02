@@ -11,6 +11,8 @@ export interface PageGeometry {
   maxColumns: number;
   /** foliate's `margin`: the rows above and below the text, one value for both. */
   margin: number;
+  /** foliate's `gap`: the space at each side of the text and between columns, as a share of the page. */
+  gap: string;
 }
 
 export interface PageLayoutInput {
@@ -18,6 +20,7 @@ export interface PageLayoutInput {
   width: number;
   height: number;
   layout: 'auto' | 'single';
+  margins: 'narrow' | 'normal' | 'wide';
   /** The reader's font size setting, in percent. */
   fontSize: number;
   /** The section on screen is written top to bottom (vertical Japanese). */
@@ -31,8 +34,9 @@ const DEFAULT_INLINE = 720;
 const DEFAULT_BLOCK = 1440;
 const FOLIATE_MARGIN = 48;
 const BASE_FONT_PX = 16;
-/** About 80 Latin letters or 40 Japanese characters: longer lines are hard to follow. */
-const LINE_EM = 40;
+/** Normal: about 80 Latin letters or 40 Japanese characters, as longer lines are hard to follow. */
+const LINE_EM = { narrow: 52, normal: 40, wide: 32 };
+const GAP = { narrow: '3%', normal: '7%', wide: '12%' };
 /** Narrower columns than this read badly, so a window only gets as many columns as fit. */
 const MIN_COLUMN_EM = 30;
 const MAX_COLUMNS = 3;
@@ -44,9 +48,9 @@ const CLEARANCE_GAP = 8;
 /** Narrower than this ratio of the height reads as one column. */
 const PORTRAIT_RATIO = 1.1;
 
-export function pageLayout({ width, height, layout, fontSize, vertical, topBar, bottomBar }: PageLayoutInput): PageGeometry {
+export function pageLayout({ width, height, layout, margins, fontSize, vertical, topBar, bottomBar }: PageLayoutInput): PageGeometry {
   if (!(isPositive(width) && isPositive(height))) {
-    return { maxInline: DEFAULT_INLINE, maxBlock: DEFAULT_BLOCK, maxColumns: layout === 'single' ? 1 : 2, margin: FOLIATE_MARGIN };
+    return { maxInline: DEFAULT_INLINE, maxBlock: DEFAULT_BLOCK, maxColumns: layout === 'single' ? 1 : 2, margin: FOLIATE_MARGIN, gap: GAP[margins] };
   }
   const bars = Math.max(positiveOr0(topBar), positiveOr0(bottomBar));
   const margin = height >= CLEARANCE_MIN_HEIGHT ? Math.max(FOLIATE_MARGIN, Math.ceil(bars) + CLEARANCE_GAP) : FOLIATE_MARGIN;
@@ -55,16 +59,17 @@ export function pageLayout({ width, height, layout, fontSize, vertical, topBar, 
   // block of its own, centred: at full width the text would hug the right edge of a wide window.
   if (vertical) {
     const page = Math.min(width, Math.max(height, VERTICAL_PAGE_EM * em));
-    return { maxInline: Math.floor(height), maxBlock: Math.floor(page), maxColumns: 1, margin };
+    return { maxInline: Math.floor(height), maxBlock: Math.floor(page), maxColumns: 1, margin, gap: GAP[margins] };
   }
 
   const oneColumn = layout === 'single' || width < PORTRAIT_RATIO * height;
   const fit = Math.floor(width / (MIN_COLUMN_EM * em));
   return {
-    maxInline: Math.round(LINE_EM * em),
+    maxInline: Math.round(LINE_EM[margins] * em),
     maxBlock: Math.max(DEFAULT_BLOCK, Math.floor(height)),
     maxColumns: oneColumn ? 1 : Math.min(MAX_COLUMNS, Math.max(1, fit)),
     margin,
+    gap: GAP[margins],
   };
 }
 

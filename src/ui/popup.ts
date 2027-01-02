@@ -1,7 +1,7 @@
 import { previewText } from '../annotations/model';
-import type { Annotation, HighlightColor, TextSelection } from '../types';
+import type { Annotation, HighlightColor, LookupResult, TextSelection } from '../types';
 import { annotateRow } from './annotate-row';
-import { h, iconButton } from './dom';
+import { h, iconButton, toast } from './dom';
 import { classifySelection, createLatest, describeResult, MESSAGES, settle } from './lookup-model';
 import { placePopup, usesSheet } from './placement';
 
@@ -11,6 +11,9 @@ export interface PopupActions {
   note(sel: TextSelection, text: string): void;
   update(id: string, patch: { note?: string; color?: HighlightColor }): void;
   remove(id: string): void;
+  isSaved(r: LookupResult): boolean;
+  /** Saves the looked-up word with its sentence, or removes it when it is saved. */
+  toggleWord(r: LookupResult, sel: TextSelection): Promise<unknown>;
 }
 
 /** Word card next to a selection (bottom sheet on phones). Esc is handled by the reader view. */
@@ -49,6 +52,26 @@ export function createPopup(actions: PopupActions) {
     place();
   }
 
+  /** The star beside a looked-up word: it keeps the word in the list of saved words. */
+  function saveButton(r: LookupResult, sel: TextSelection) {
+    const btn = iconButton('star', '', async () => {
+      try {
+        await actions.toggleWord(r, sel);
+        draw();
+      } catch {
+        toast("Couldn't save the word.", 'error');
+      }
+    }, 'small');
+    function draw() {
+      const saved = actions.isSaved(r);
+      btn.classList.toggle('on', saved);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.setAttribute('aria-label', (btn.title = saved ? 'Remove saved word' : 'Save word'));
+    }
+    draw();
+    return btn;
+  }
+
   async function run(sel: TextSelection, kind: 'word' | 'phrase') {
     fill('loading', sel.text, h('div', { class: 'skel w70' }), h('div', { class: 'skel' }), h('div', { class: 'skel w45' }));
     const out = await settle(latest, async () => (await import('../lookup/index')).lookup(sel.text, sel.context));
@@ -63,10 +86,14 @@ export function createPopup(actions: PopupActions) {
     fill('result', sel.text,
       c.reading ? h('p', { class: 'pop-reading', lang: 'ja' }, c.reading) : null,
       c.romaji ? h('p', { class: 'pop-romaji' }, c.romaji) : null,
+      c.base ? h('p', { class: 'pop-base' }, 'Dictionary form: ', h('b', {}, c.base)) : null,
       c.translation ? h('p', { class: 'pop-translation' }, c.translation) : null,
       c.definitions.length ? h('ol', { class: 'pop-defs' }, ...c.definitions.map((d) => h('li', {}, d))) : null,
+      ...c.others.map((o) => h('div', { class: 'pop-other' },
+        h('p', { lang: 'ja' }, o.reading), h('ol', { class: 'pop-defs' }, ...o.definitions.map((d) => h('li', {}, d))))),
       c.empty ? h('p', { class: 'pop-note' }, MESSAGES.empty) : null,
       h('p', { class: 'pop-source' }, c.source));
+    if (kind === 'word' && !c.empty) headEl.lastElementChild!.before(saveButton(out.value, sel));
   }
 
   let shown = '';

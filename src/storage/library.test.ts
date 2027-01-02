@@ -239,6 +239,7 @@ describe('comics (cbz)', () => {
   it('removing a comic deletes its file and metadata', async () => {
     const { fs, lib } = setup();
     const meta = await lib.addBook(new File([comic()], 'Vol_1.cbz'));
+    await lib.saveMokuro(meta.id, new Blob(['{}']));
     await lib.removeBook(meta.id);
     expect(await fs.list('')).toEqual([]);
     await expect(lib.getBookBlob(meta.id)).rejects.toThrow();
@@ -247,13 +248,13 @@ describe('comics (cbz)', () => {
 
 describe('settings', () => {
   it('defaults to a light theme at 100% with furigana off and the automatic page layout', async () => {
-    expect(await setup().lib.getSettings()).toEqual({ theme: 'light', fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, webtoon: false });
+    expect(await setup().lib.getSettings()).toEqual({ theme: 'light', fontSize: 100, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout: 'auto', rtl: true, webtoon: false });
   });
 
   it('round-trips what was saved', async () => {
     const { lib } = setup();
-    await lib.saveSettings({ theme: 'sepia', fontSize: 120, furigana: 'romaji', layout: 'single', rtl: false, webtoon: true });
-    expect(await lib.getSettings()).toEqual({ theme: 'sepia', fontSize: 120, furigana: 'romaji', layout: 'single', rtl: false, webtoon: true });
+    await lib.saveSettings({ theme: 'sepia', fontSize: 120, furigana: 'romaji', font: 'serif', lineHeight: 180, margins: 'wide', scrolled: true, layout: 'single', rtl: false, webtoon: true });
+    expect(await lib.getSettings()).toEqual({ theme: 'sepia', fontSize: 120, furigana: 'romaji', font: 'serif', lineHeight: 180, margins: 'wide', scrolled: true, layout: 'single', rtl: false, webtoon: true });
   });
 
   it('survives a corrupt settings file', async () => {

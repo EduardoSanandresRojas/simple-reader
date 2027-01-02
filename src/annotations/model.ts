@@ -154,23 +154,33 @@ export function readAnnotationFile(raw: unknown, bookId: string): AnnotationFile
   return { bookId, items: Array.isArray(items) ? items.map((i) => sanitize(i, bookId)).filter((a): a is Annotation => !!a) : [] };
 }
 
-const json = (a: Annotation) => JSON.stringify(a);
+interface Versioned {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+const json = (a: unknown) => JSON.stringify(a);
 
 /** The newest version wins; on a tie a tombstone wins, then the larger JSON, so the result never depends on the argument order. */
-function newer(a: Annotation, b: Annotation): Annotation {
+function newer<T extends Versioned>(a: T, b: T): T {
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? a : b;
   if (!!a.deleted !== !!b.deleted) return a.deleted ? a : b;
   return json(a) >= json(b) ? a : b;
 }
 
 /** Union by id, newest `updatedAt` wins, tombstones included. Commutative, associative, idempotent: sync can merge in any order. */
-export function mergeAnnotationFiles(a: AnnotationFile, b: AnnotationFile): AnnotationFile {
-  if (a.bookId !== b.bookId) throw new Error('Cannot merge annotations of different books');
-  const byId = new Map<string, Annotation>();
-  for (const item of [...a.items, ...b.items]) {
+export function mergeItems<T extends Versioned>(a: T[], b: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const item of [...a, ...b]) {
     const have = byId.get(item.id);
     byId.set(item.id, have ? newer(have, item) : item);
   }
-  const items = [...byId.values()].sort((x, y) => x.createdAt - y.createdAt || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-  return { bookId: a.bookId, items };
+  return [...byId.values()].sort((x, y) => x.createdAt - y.createdAt || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+}
+
+export function mergeAnnotationFiles(a: AnnotationFile, b: AnnotationFile): AnnotationFile {
+  if (a.bookId !== b.bookId) throw new Error('Cannot merge annotations of different books');
+  return { bookId: a.bookId, items: mergeItems(a.items, b.items) };
 }

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import capabilities from '../../src-tauri/capabilities/default.json';
+import { PROVIDERS } from '../sync/providers';
 import { openExternal } from './open-url';
+import { newestRelease } from './release-check';
 
 const URL = 'https://github.com/EduardoSanandresRojas/simple-reader/releases/tag/v0.8.0';
 type Call = [string, Record<string, unknown> | undefined];
@@ -30,10 +33,11 @@ describe('openExternal', () => {
     expect(opened).toEqual([[URL, '_blank', 'noopener,noreferrer']]);
   });
 
-  it('falls back to a tab when the native opener refuses', async () => {
-    const opened = fakeWindow(async () => { throw new Error('not allowed'); });
-    openExternal(URL);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(opened).toEqual([[URL, '_blank', 'noopener,noreferrer']]);
+  it('reports that the native app refused, and every address the app opens is allowed there', async () => {
+    fakeWindow(async () => { throw new Error('not allowed'); });
+    await expect(openExternal(URL)).rejects.toThrow('not allowed');
+    const allowed = (capabilities.permissions[1] as { allow: { url: string }[] }).allow.map((a) => a.url.replace('**', ''));
+    const release = newestRelease([{ tag_name: 'v9.0.0', assets: [{ name: 'simple-reader-v9.0.0-android-debug.apk' }] }], '0.1.0')!;
+    for (const url of [release.url, release.apk!, ...PROVIDERS.map((p) => p.url)]) expect(allowed.some((a) => url.startsWith(a)), url).toBe(true);
   });
 });

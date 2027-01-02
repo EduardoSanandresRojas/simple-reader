@@ -9,13 +9,14 @@ import { addTag, cleanTags, FAVORITES, isFavorite, liveSelection, MAX_TAG_LENGTH
 import { countLabel, libraryView } from '../library/view';
 import type { InstallPrompt } from '../pwa/install';
 import { excerptParts } from '../reader/search-results';
-import { addBook, cloudIds, getBookText, getProgress, listBooks, removeBook, saveProgress, setTags } from '../storage/library';
+import { addBook, cloudIds, getBookText, getProgress, listBooks, removeBook, saveMokuro, saveProgress, setTags } from '../storage/library';
 import { titleHue } from './cover';
 import { h, icon, iconButton, sheet, toast } from './dom';
 import type { Entry } from '../library/series';
 import { isRead, withReadMark } from '../library/volumes';
 import { isConfigured, loadR2 } from '../sync/config';
 import { storage } from '../storage/index';
+import { titleFromFilename } from '../storage/domain';
 import { bookLabel } from './reading';
 import { createSettings, type App } from './settings';
 import type { PickedFile } from '../native/incoming';
@@ -28,6 +29,8 @@ type Item = { name: string; load: () => File | Promise<File> };
 const FORMAT_NAMES: Record<BookFormat, string> = { epub: 'EPUB', pdf: 'PDF', cbz: 'Comics (CBZ/CBR)' };
 
 const isBook = (f: File) => /\.(epub|pdf|cbz|cbr)$/i.test(f.name) || /^application\/(epub\+zip|pdf|vnd\.comicbook\+zip|vnd\.comicbook-rar|x-cbz|x-cbr)$/.test(f.type);
+/** The text of a comic, made by mokuro: it belongs to the comic with the same file name. */
+const isMokuro = (f: File) => /\.mokuro$/i.test(f.name);
 const fileItem = (f: File): Item => ({ name: f.name, load: () => f });
 const volumeItem = (v: ImageVolume, files: readonly File[]): Item => ({ name: `${v.name}.cbz`, load: () => packVolume(v, files) });
 
@@ -84,7 +87,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
   let scan: ScanStep | null = null;
 
   const input = h('input', {
-    type: 'file', accept: '.epub,.pdf,.cbz,.cbr,application/epub+zip,application/pdf,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-cbr', multiple: true, hidden: true,
+    type: 'file', accept: '.epub,.pdf,.cbz,.cbr,.mokuro,application/epub+zip,application/pdf,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-cbr', multiple: true, hidden: true,
     onchange: () => {
       void addFiles([...(input.files ?? [])]);
       input.value = ''; // lets the same file be picked again
@@ -96,6 +99,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
   // A folder picker is made on each click rather than kept in the page, so `input[type=file]` still means the book picker.
   let folderPicker: HTMLInputElement | undefined;
   const addFolderBtn = h('button', { class: 'btn', type: 'button', title: 'Add folder', onclick: () => pickFolder() }, icon('folder'), h('span', { class: 'btn-label' }, 'Add folder'));
+  const wordsBtn = h('button', { class: 'btn', type: 'button', title: 'Saved words', onclick: () => void import('./words-panel').then((m) => m.openWords(lib)) }, icon('star'), h('span', { class: 'btn-label' }, 'Words'));
   const installBtn = h('button', { class: 'btn', type: 'button', hidden: true, title: 'Install app',
     onclick: () => void install?.prompt() }, icon('download'), h('span', { class: 'btn-label' }, 'Install app'));
   const syncInstall = () => { installBtn.hidden = !install?.available(); };
@@ -127,7 +131,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
   const lib = h('div', { class: 'lib' },
     h('header', { class: 'lib-head' },
       h('div', { class: 'brand' }, h('img', { class: 'logo', src: 'icon.svg', alt: '' }), h('h1', {}, 'simple-reader')),
-      h('div', { class: 'lib-actions' }, installBtn, addFolderBtn, addBtn, iconButton('settings', 'Settings', settings.open)),
+      h('div', { class: 'lib-actions' }, installBtn, wordsBtn, addFolderBtn, addBtn, iconButton('settings', 'Settings', settings.open)),
     ),
     main,
     h('div', { class: 'drop-overlay', 'aria-hidden': 'true' }, 'Drop to add to your library'),
@@ -156,15 +160,14 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
   });
 
   /** Adds items one by one behind the busy "Add books" button; a failing item is reported and the rest still go in. */
-  async function addBooks(items: Item[], series?: string): Promise<number> {
+  async function addBooks(items: Item[], series?: string): Promise<BookMeta[]> {
     addBtn.disabled = true;
-    let added = 0;
+    const added: BookMeta[] = [];
     try {
       for (const [i, item] of items.entries()) {
         addLabel.textContent = series ? `Adding ${i + 1} of ${items.length}...` : 'Adding...';
         try {
-          await addBook(await item.load(), series ? { series } : {});
-          added++;
+          added.push(await addBook(await item.load(), series ? { series } : {}));
         } catch {
           toast(`Couldn't add "${item.name}". The file may be damaged.`, 'error');
         }
@@ -178,11 +181,35 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
 
   async function addFiles(files: File[]) {
     const ok = files.filter(isBook);
-    if (files.length > ok.length) toast(ok.length ? `Skipped ${files.length - ok.length} unsupported file(s).` : 'Only EPUB, PDF, CBZ and CBR files are supported.', 'error');
-    if (!ok.length) return;
+    const texts = files.filter(isMokuro);
+    const skipped = files.length - ok.length - texts.length;
+    if (skipped) toast(ok.length || texts.length ? `Skipped ${skipped} unsupported file(s).` : 'Only EPUB, PDF, CBZ and CBR files are supported.', 'error');
+    if (!ok.length && !texts.length) return;
     const added = await addBooks(ok.map(fileItem));
-    if (added) toast(`Added ${added} book${added === 1 ? '' : 's'}`);
+    if (added.length) toast(`Added ${added.length} book${added.length === 1 ? '' : 's'}`);
+    await addTexts(texts, added);
     await refresh();
+  }
+
+  /** Gives each .mokuro file to the comic of the same name: one just added, else one already in the library. */
+  async function addTexts(files: File[], added: BookMeta[]) {
+    const nameOf = (s: string) => titleFromFilename(s).toLowerCase();
+    const comics = [...added, ...books].filter((b) => b.format === 'cbz');
+    let done = 0;
+    for (const f of files) {
+      const comic = comics.find((b) => b.title.toLowerCase() === nameOf(f.name));
+      if (!comic) toast(`No comic is called "${titleFromFilename(f.name)}". Add it together with its .mokuro file.`, 'error');
+      else {
+        try {
+          (await import('../reader/mokuro')).parseMokuro(await f.text()); // throws on a damaged one
+          await saveMokuro(comic.id, f);
+          done++;
+        } catch {
+          toast(`Couldn't add "${f.name}". The file may be damaged.`, 'error');
+        }
+      }
+    }
+    if (done) toast(`Added the text of ${done} comic${done === 1 ? '' : 's'}`);
   }
 
   /**
@@ -263,7 +290,7 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
         ...(images.checked ? plan.volumes.map((v) => volumeItem(v, files)) : []),
       ];
       dlg.close();
-      void addFolder(items, series);
+      void addFolder(items, series, files.filter(isMokuro));
     } },
       h('h2', {}, `Add folder "${folder}"`),
       h('label', { class: 'field' }, h('span', {}, 'Series name'), nameInput),
@@ -285,8 +312,10 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
     nameInput.focus();
   }
 
-  async function addFolder(items: Item[], series: string) {
-    const added = await addBooks(items, series);
+  async function addFolder(items: Item[], series: string, texts: File[] = []) {
+    const books = await addBooks(items, series);
+    await addTexts(texts, books);
+    const added = books.length;
     const failed = items.length - added;
     const message = [added ? `Added ${added} book${added === 1 ? '' : 's'} to "${series}".` : '', failed ? `${failed} failed.` : '']
       .filter(Boolean).join(' ');

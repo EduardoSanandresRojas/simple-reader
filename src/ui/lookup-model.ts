@@ -28,8 +28,12 @@ export interface PopupContent {
   heading: string;
   reading?: string;
   romaji?: string;
+  /** The dictionary form and its reading, when the selection is inflected. */
+  base?: string;
   translation?: string;
   definitions: string[];
+  /** Other dictionary entries of the same spelling. */
+  others: { reading: string; definitions: string[] }[];
   source: string;
   /** Nothing useful came back. */
   empty: boolean;
@@ -43,12 +47,15 @@ export function describeResult(r: LookupResult, kind: 'word' | 'phrase'): PopupC
   const clean = [...new Set(r.definitions.map((d) => d.trim()).filter(Boolean))].slice(0, MAX_DEFINITIONS);
   // A sentence's definitions are noise when we have its translation.
   const definitions = kind === 'phrase' && translation ? [] : clean;
+  const base = [r.base, r.baseReading !== r.base && r.baseReading].filter(Boolean).join(' · ') || undefined;
   return {
     heading: r.word,
     reading,
     romaji,
+    base,
     translation,
     definitions,
+    others: (r.others ?? []).map((o) => ({ ...o, definitions: o.definitions.slice(0, MAX_DEFINITIONS) })),
     source: r.source,
     empty: !translation && !clean.length && !reading && !romaji,
   };

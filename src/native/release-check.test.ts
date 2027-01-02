@@ -26,23 +26,23 @@ describe('isNewer', () => {
 });
 
 describe('newestRelease', () => {
-  const rel = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, html_url: `https://example.test/${tag}`, ...extra });
+  const rel = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, html_url: `https://github.com/renamed/simple-reader/releases/tag/${tag}`, ...extra });
 
   it('picks the highest version and strips the leading v', () => {
     expect(newestRelease([rel('v0.2.0'), rel('v0.10.0'), rel('v0.9.1')], '0.2.0')).toEqual({
       version: '0.10.0',
-      url: 'https://example.test/v0.10.0',
+      url: 'https://github.com/EduardoSanandresRojas/simple-reader/releases/tag/v0.10.0',
     });
   });
   it('counts pre-releases, which this project publishes', () => {
     expect(newestRelease([rel('v0.3.0', { prerelease: true })], '0.2.0')?.version).toBe('0.3.0');
   });
-  it('hands over the Android APK of the release when it has one, so the phone can download it straight away', () => {
+  it('hands over the Android APK of the release when it has one, at our own address whatever name the account has now', () => {
     const assets = [
       { name: 'latest.json', browser_download_url: 'https://example.test/latest.json' },
       { name: 'simple-reader-v0.3.0-android-debug.apk', browser_download_url: 'https://example.test/v0.3.0.apk' },
     ];
-    expect(newestRelease([rel('v0.3.0', { assets })], '0.2.0')).toEqual({ version: '0.3.0', url: 'https://example.test/v0.3.0', apk: 'https://example.test/v0.3.0.apk' });
+    expect(newestRelease([rel('v0.3.0', { assets })], '0.2.0')).toEqual({ version: '0.3.0', url: 'https://github.com/EduardoSanandresRojas/simple-reader/releases/tag/v0.3.0', apk: 'https://github.com/EduardoSanandresRojas/simple-reader/releases/download/v0.3.0/simple-reader-v0.3.0-android-debug.apk' });
   });
 
   it('ignores drafts and tags that are not three numeric parts', () => {
@@ -76,11 +76,11 @@ describe('checkForUpdate against a real local server', () => {
     await new Promise((done) => server.close(done));
   });
 
-  const releases = (...tags: string[]) => JSON.stringify(tags.map((tag) => ({ tag_name: tag, html_url: `https://example.test/${tag}` })));
+  const releases = (...tags: string[]) => JSON.stringify(tags.map((tag) => ({ tag_name: tag, html_url: `https://github.com/renamed/simple-reader/releases/tag/${tag}` })));
 
   it('finds a newer release', async () => {
     answer.body = releases('v0.2.0', 'v0.3.0');
-    expect(await checkForUpdate('0.2.0', endpoint)).toEqual({ version: '0.3.0', url: 'https://example.test/v0.3.0' });
+    expect(await checkForUpdate('0.2.0', endpoint)).toEqual({ version: '0.3.0', url: 'https://github.com/EduardoSanandresRojas/simple-reader/releases/tag/v0.3.0' });
   });
   it('returns null for the same version', async () => {
     answer.body = releases('v0.2.0');

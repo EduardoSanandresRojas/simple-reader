@@ -47,6 +47,27 @@ export interface Annotation {
   deleted?: boolean;
 }
 
+/** A looked-up word the user kept, with the sentence it was in. Stored as the items of annotations/words.json. */
+export interface SavedWord {
+  /** `<lang>:<word>`, so the same word saved on two devices is one item. */
+  id: string;
+  /** In its dictionary form when that is known. */
+  word: string;
+  lang: LookupResult['lang'];
+  reading?: string;
+  romaji?: string;
+  translation?: string;
+  definitions: string[];
+  sentence: string;
+  bookId: string;
+  /** Title of the book, kept so the list reads well after the book is gone. */
+  book: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Tombstone, like an annotation's. */
+  deleted?: boolean;
+}
+
 export interface AnnotationFile {
   bookId: string;
   items: Annotation[];
@@ -75,6 +96,9 @@ export interface Storage {
 
 export type Theme = 'light' | 'dark' | 'sepia';
 export type FuriganaMode = 'off' | 'furigana' | 'romaji';
+/** EPUB typeface: the book's own, or a serif or sans-serif of the system. */
+export type FontChoice = 'book' | 'serif' | 'sans';
+export type Margins = 'narrow' | 'normal' | 'wide';
 /** 'auto': two pages side by side when the window is wide enough; 'single': always one. */
 export type PageLayout = 'auto' | 'single';
 
@@ -83,6 +107,13 @@ export interface ReaderSettings {
   /** Percent, 100 = the book's own size. */
   fontSize: number;
   furigana: FuriganaMode;
+  font: FontChoice;
+  /** EPUB line height in percent of the text size; 0 keeps the book's. */
+  lineHeight: number;
+  /** EPUB side margins; narrower ones also allow longer lines. */
+  margins: Margins;
+  /** EPUB: each chapter as one long page to scroll, instead of pages. Vertical text keeps its pages. */
+  scrolled: boolean;
   layout: PageLayout;
   /** Comics (cbz) read right to left; ignored by EPUB and PDF. */
   rtl: boolean;
@@ -140,6 +171,8 @@ export interface ReaderHandle {
   onSelect(cb: (sel: TextSelection) => void): void;
   /** `reflow`: the text was laid out again (resize, font, furigana) and the user did not move. */
   onRelocate(cb: (p: { location: string; fraction: number; label?: string; reflow?: boolean }) => void): void;
+  /** EPUB, PDF and comics with text: underlines these words wherever they appear, now and as sections load. */
+  setWords?(words: SavedWord[]): void;
   /** Draws the highlights and notes of `items` (not bookmarks) on every section, now and as sections load; removes the ones no longer listed. PDFs draw the current page's. */
   setAnnotations(items: Annotation[]): void;
   /** The user tapped a drawn highlight; `rect` is its box in the host viewport. */
@@ -148,6 +181,8 @@ export interface ReaderHandle {
   here(): { location: string; text: string; label?: string };
   /** Whether the page on screen turns right to left: the keys and the edge zones follow it. EPUB: the direction foliate detected for the section; PDF: false; comics: their setting. */
   rtl(): boolean;
+  /** EPUB: whether the chapter on screen is one long page to scroll. */
+  scrolls?(): boolean;
   destroy(): void;
 }
 
@@ -155,6 +190,8 @@ export interface OpenBookOptions {
   settings: ViewSettings;
   /** Where to resume. */
   location?: string;
+  /** Comics: the .mokuro file added with the book, when there is one; it wins over one inside the archive. */
+  mokuro?: Blob;
   /** Called with every freshly rendered EPUB document, so lookup can add <ruby>. */
   onDocLoad?: (doc: Document) => void;
   /** Heights in px of the toolbars drawn over the reader: EPUB keeps its text clear of them. */
@@ -169,6 +206,12 @@ export interface LookupResult {
   romaji?: string;
   /** Short definitions, in Spanish when possible. */
   definitions: string[];
+  /** Dictionary form, when the selection is an inflected word (食べました: 食べる, thought: think). */
+  base?: string;
+  /** Japanese: how `base` is read. */
+  baseReading?: string;
+  /** Japanese: the other dictionary entries of the same spelling (日: ひ, にち, か). */
+  others?: { reading: string; definitions: string[] }[];
   /** Spanish translation of the selection. */
   translation?: string;
   /** Where the answer came from, shown small in the popup. */
@@ -176,9 +219,10 @@ export interface LookupResult {
 }
 
 export interface R2Config {
-  /** Only for tests/other S3-compatible servers; R2's own URL is built from accountId when absent. */
+  /** Where the service is, without the bucket. */
   endpoint?: string;
-  accountId: string;
+  /** Set-ups from before other services were supported have this instead of `endpoint`: it is a Cloudflare R2 account. */
+  accountId?: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;

@@ -109,13 +109,14 @@ async function selectWordAt(doc: Document, x: number, y: number, retries = 1): P
  * Click-to-select for Japanese. Runs in the capture phase so it sees the click before the reader's own handlers.
  * `onAnnotation` says whether a point is on a highlight: those keep their own click (the colour menu).
  */
-export function installWordSelect(doc: Document, onAnnotation: (e: MouseEvent) => boolean): void {
+export function installWordSelect(root: Document | HTMLElement, onAnnotation: (e: MouseEvent) => boolean): void {
+  const doc = root.ownerDocument ?? (root as Document);
   // Warm the tokenizer once a section really holds Japanese, so the first click does not wait for its dictionary to download.
   // Delayed a little so it never competes with the first render; English-only books never get here.
-  const text = doc.body?.textContent ?? '';
+  const text = (root === doc ? doc.body : root).textContent ?? '';
   if (HAS_KANJI.test(text) || HAS_KANA.test(text))
     setTimeout(() => void import('../lookup/ja').then((m) => m.preloadJapanese()).catch(() => {}), 1500);
-  doc.addEventListener(
+  (root as HTMLElement).addEventListener(
     'click',
     (e) => {
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

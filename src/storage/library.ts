@@ -97,6 +97,13 @@ export function createLibrary(fs: Storage, clock: () => number = Date.now) {
     return new Blob([data as BlobPart], { type: MIME[meta.format] });
   }
 
+  /** The text of a comic (a .mokuro file), kept beside the book so it is copied and removed with it. */
+  const saveMokuro = async (id: string, file: Blob) => fs.write(`books/${id}.mokuro`, new Uint8Array(await file.arrayBuffer()));
+  async function getMokuro(id: string): Promise<Blob | undefined> {
+    const data = await fs.read(`books/${id}.mokuro`);
+    return data?.length ? new Blob([data as BlobPart]) : undefined;
+  }
+
   /**
    * Books that arrived from the cloud (a restore or a bucket import) rather than from a file on this device. The mark is
    * an empty file per book under origin/, which sync does not copy: it says where this device got the book, so it can
@@ -112,6 +119,7 @@ export function createLibrary(fs: Storage, clock: () => number = Date.now) {
       fs.remove(`books/${id}.epub`),
       fs.remove(`books/${id}.pdf`),
       fs.remove(`books/${id}.cbz`),
+      fs.remove(`books/${id}.mokuro`),
       fs.remove(`meta/${id}.json`),
       fs.remove(`progress/${id}.json`),
       fs.remove(`annotations/${id}.json`),
@@ -135,6 +143,8 @@ export function createLibrary(fs: Storage, clock: () => number = Date.now) {
     listBooks,
     getBookBlob,
     getBookText,
+    saveMokuro,
+    getMokuro,
     removeBook,
     saveProgress: (p: Progress) => writeJson(`progress/${p.bookId}.json`, p),
     getProgress: (bookId: string) => readJson<Progress>(`progress/${bookId}.json`),
@@ -148,7 +158,7 @@ export function createLibrary(fs: Storage, clock: () => number = Date.now) {
   };
 }
 
-export const { addBook, cloudIds, listBooks, getBookBlob, getBookText, removeBook, saveProgress, getProgress, getAnnotations, saveAnnotations, saveSettings, getSettings } =
+export const { addBook, cloudIds, listBooks, getBookBlob, getBookText, saveMokuro, getMokuro, removeBook, saveProgress, getProgress, getAnnotations, saveAnnotations, saveSettings, getSettings } =
   createLibrary(storage);
 
 import { cleanTags } from '../library/tags';

@@ -316,21 +316,18 @@ async (page, ctx = {}) => {
     return `${fs0}px -> ${fs1}px`;
   });
 
-  await step('backup panel: four fields, both buttons, keys only in localStorage, status on missing fields', async () => {
+  await step('backup panel: a saved bucket shows as connected, and a bucket that does not answer says why', async () => {
+    await page.evaluate(() => localStorage.setItem('sr.r2', JSON.stringify({ accountId: '0'.repeat(32), bucket: 'shelf', accessKeyId: 'k', secretAccessKey: 's' })));
+    await page.reload();
+    await page.locator('.reader').waitFor();
     await page.keyboard.press('Tab');
     await page.getByRole('button', { name: 'Reading settings' }).click();
-    for (const l of ['Account ID', 'Bucket', 'Access key ID', 'Secret access key']) await page.getByLabel(l).waitFor();
-    ok((await page.getByLabel('Secret access key').getAttribute('type')) === 'password', 'secret not masked');
-    await page.getByLabel('Account ID').fill('acct123');
-    ok(JSON.parse(await page.evaluate(() => localStorage.getItem('sr.r2'))).accountId === 'acct123', 'not stored in localStorage');
-    await page.getByRole('button', { name: 'Back up now' }).click();
-    await until(async () => /Fill in all four fields/.test(await text('.status')), 'validation message');
-    await page.getByLabel('Bucket').fill('b'); await page.getByLabel('Access key ID').fill('k'); await page.getByLabel('Secret access key').fill('s');
+    await page.getByText('Connected to shelf').waitFor();
     await page.getByRole('button', { name: 'Restore' }).click();
-    await until(async () => /Restore failed/.test(await text('.status')), 'failure status (no real bucket)', 20000);
-    ok(await page.locator('.cors').isVisible(), 'CORS hint missing');
-    ok((await page.locator('.cors pre').textContent()).length > 20, 'CORS text empty');
-    await page.keyboard.press('Escape');
+    await until(async () => /Restore failed: Could not reach the bucket.*CORS rule/.test(await text('.status')), 'failure status (no real bucket)', 20000);
+    await page.evaluate(() => localStorage.removeItem('sr.r2'));
+    await page.reload();
+    await page.locator('.reader').waitFor();
   });
 
   await step('Japanese book: furigana mode adds <ruby>, Off removes it', async () => {

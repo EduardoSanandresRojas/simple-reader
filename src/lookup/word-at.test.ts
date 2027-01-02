@@ -65,7 +65,10 @@ describe('toDomRange', () => {
 });
 
 describe('with the real tokenizer', () => {
-  beforeAll(() => setDictBase(fileURLToPath(new URL('../../public/dict/', import.meta.url))), 60_000);
+  beforeAll(async () => {
+    setDictBase(fileURLToPath(new URL('../../public/dict/', import.meta.url)));
+    await tokenize('あ'); // the dictionary takes seconds to load on a busy machine
+  }, 60_000);
 
   // Every offset of a sentence, each mapped to the word a click on that character should select.
   async function wordsAt(sentence: string) {

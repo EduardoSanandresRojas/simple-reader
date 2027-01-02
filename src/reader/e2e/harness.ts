@@ -13,7 +13,7 @@ import { storeRar5 } from '../fixtures/store-rar';
 
 setDictBase('/dict/');
 
-const LIGHT: ViewSettings = { theme: 'light', fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, webtoon: false, writing: 'book' };
+const LIGHT: ViewSettings = { theme: 'light', fontSize: 100, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout: 'auto', rtl: true, webtoon: false, writing: 'book' };
 
 export interface Session {
   handle: ReaderHandle;

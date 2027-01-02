@@ -70,6 +70,16 @@ export function sheet(cls: string, label: string): HTMLDialogElement {
   return d;
 }
 
+/** Hands a text file to the browser's download. */
+export function download(filename: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = h('a', { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 let toastHost: HTMLElement | undefined;
 
 export function toast(message: string, kind: 'info' | 'error' = 'info'): void {

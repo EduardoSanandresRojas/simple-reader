@@ -1,9 +1,8 @@
 // Kuromoji tokeniser behind kuroshiro. The 17 MB dictionary is only fetched on first use.
 import Kuroshiro from 'kuroshiro';
-import { withGzipTolerantXhr } from './gzip-xhr';
+import { loadGz, setDictBase as setBase } from './dict-file';
 import type { Token } from './ruby';
 
-let dictBase = './dict/';
 let engine: Promise<{ kuro: Kuroshiro; analyzer: Analyzer }> | undefined;
 
 interface Analyzer {
@@ -12,45 +11,34 @@ interface Analyzer {
 }
 
 /**
- * kuroshiro's analyzer interface over kuromoji. kuroshiro-analyzer-kuromoji itself breaks in the browser
- * under Vite (its zlibjs dependency needs a non-strict `this`), so in the browser we use kuromoji's own
- * prebuilt UMD, which has zlib inside; node keeps the regular entry (reads the dictionary from disk).
+ * kuroshiro's analyzer interface over kuromoji. Its own loader brings a zip library and breaks where the server has already
+ * un-gzipped the files, so the dictionary is read here and handed to the tokenizer.
  */
-async function createAnalyzer(dicPath: string): Promise<Analyzer> {
-  const inNode = !!(globalThis as any).process?.versions?.node;
-  // The node entry is for the unit tests only: a computed name keeps Vite from shipping it in the app bundle.
-  const nodeEntry = 'kuromoji';
-  const module = inNode
-    ? ((await import(/* @vite-ignore */ nodeEntry)) as typeof import('kuromoji'))
-    : await import('kuromoji/build/kuromoji.js');
-  const kuromoji = module.default;
-  let tokenizer: { tokenize(s: string): Token[] };
-  return {
-    init: () => {
-      const build = () =>
-        new Promise<void>((resolve, reject) =>
-          kuromoji.builder({ dicPath }).build((err, t) => {
-            if (err) return reject(err);
-            tokenizer = t;
-            resolve();
-          }),
-        );
-      return inNode ? build() : withGzipTolerantXhr(new URL(dicPath, location.href).href, build);
-    },
-    parse: async (s) => tokenizer.tokenize(s),
-  };
+async function createAnalyzer(): Promise<Analyzer> {
+  const [{ default: Tokenizer }, { default: Dictionaries }, ...files] = await Promise.all([
+    import('kuromoji/src/Tokenizer.js'),
+    import('kuromoji/src/dict/DynamicDictionaries.js'),
+    ...['base', 'check', 'tid', 'tid_pos', 'tid_map', 'cc', 'unk', 'unk_pos', 'unk_map', 'unk_char', 'unk_compat', 'unk_invoke'].map((n) => loadGz(`${n}.dat.gz`)),
+  ]);
+  const [base, check, tid, tidPos, tidMap, cc, unk, unkPos, unkMap, unkChar, unkCompat, unkInvoke] = files as Uint8Array[];
+  const dic = new Dictionaries();
+  dic.loadTrie(new Int32Array(base!.buffer), new Int32Array(check!.buffer));
+  dic.loadTokenInfoDictionaries(tid!, tidPos!, tidMap!);
+  dic.loadConnectionCosts(new Int16Array(cc!.buffer));
+  dic.loadUnknownDictionaries(unk!, unkPos!, unkMap!, unkChar!, new Uint32Array(unkCompat!.buffer), unkInvoke!);
+  const tokenizer = new Tokenizer(dic);
+  return { init: async () => {}, parse: async (s) => tokenizer.tokenize(s) };
 }
 
-/** Where the kuromoji dictionary lives (URL in the browser, folder in node). Call before the first use. */
+/** Where the dictionaries live (URL in the browser, folder in node). Call before the first use. */
 export function setDictBase(base: string): void {
-  dictBase = base.endsWith('/') ? base : `${base}/`;
+  setBase(base);
   engine = undefined;
 }
-export const getDictBase = () => dictBase;
 
 function load() {
   engine ??= (async () => {
-    const analyzer = await createAnalyzer(dictBase);
+    const analyzer = await createAnalyzer();
     const kuro = new Kuroshiro();
     await kuro.init(analyzer);
     return { kuro, analyzer };

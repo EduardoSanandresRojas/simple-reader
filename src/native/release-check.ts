@@ -1,12 +1,17 @@
 // Asks GitHub whether a newer build of the desktop/Android app exists. Only the native app calls this; the PWA has its own update flow.
 
-export const DEFAULT_ENDPOINT = 'https://api.github.com/repos/EduardoSanandresRojas/simple-reader/releases?per_page=10';
+const REPO = 'EduardoSanandresRojas/simple-reader';
+export const DEFAULT_ENDPOINT = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
+/**
+ * Links are built from our own name, not taken from the answer: the app may only open this address (capabilities/default.json),
+ * and after the account was renamed the answer came with the new one, so the phone refused it. GitHub redirects old names.
+ */
+const RELEASES = `https://github.com/${REPO}/releases`;
 
 export interface Release {
   tag_name: string;
-  html_url: string;
   draft?: boolean;
-  assets?: { name?: string; browser_download_url?: string }[];
+  assets?: { name?: string }[];
 }
 
 export type Version = [number, number, number];
@@ -34,8 +39,8 @@ export interface NewRelease {
 }
 
 const apkOf = (r: Release): { apk?: string } => {
-  const apk = r.assets?.find((a) => a.name?.endsWith('-android-debug.apk'))?.browser_download_url;
-  return apk ? { apk } : {};
+  const apk = r.assets?.find((a) => a.name?.endsWith('-android-debug.apk'))?.name;
+  return apk ? { apk: `${RELEASES}/download/${r.tag_name}/${encodeURIComponent(apk)}` } : {};
 };
 
 export function newestRelease(releases: Release[], current: string): NewRelease | null {
@@ -43,7 +48,7 @@ export function newestRelease(releases: Release[], current: string): NewRelease 
   let best: NewRelease | null = null;
   for (const r of releases) {
     if (r.draft || !parseVersion(r.tag_name)) continue;
-    if (!best || isNewer(best.version, r.tag_name)) best = { version: r.tag_name.replace(/^v/, ''), url: r.html_url, ...apkOf(r) };
+    if (!best || isNewer(best.version, r.tag_name)) best = { version: r.tag_name.replace(/^v/, ''), url: `${RELEASES}/tag/${r.tag_name}`, ...apkOf(r) };
   }
   return best && isNewer(current, best.version) ? best : null;
 }

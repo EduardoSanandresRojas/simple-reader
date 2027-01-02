@@ -9,16 +9,21 @@ declare module 'kuroshiro' {
     ): Promise<string>;
   }
 }
-declare module 'kuromoji' {
-  import type { KuromojiToken } from 'kuromoji-token';
-  const kuromoji: {
-    builder(o: { dicPath: string }): { build(cb: (err: Error | null, tokenizer: { tokenize(s: string): KuromojiToken[] }) => void): void };
-  };
-  export default kuromoji;
+declare module 'kuromoji/src/dict/DynamicDictionaries.js' {
+  export default class DynamicDictionaries {
+    loadTrie(base: Int32Array, check: Int32Array): void;
+    loadTokenInfoDictionaries(info: Uint8Array, pos: Uint8Array, map: Uint8Array): void;
+    loadConnectionCosts(costs: Int16Array): void;
+    loadUnknownDictionaries(unk: Uint8Array, pos: Uint8Array, map: Uint8Array, categories: Uint8Array, compatible: Uint32Array, invoke: Uint8Array): void;
+  }
 }
-declare module 'kuromoji/build/kuromoji.js' {
-  import kuromoji from 'kuromoji';
-  export default kuromoji;
+declare module 'kuromoji/src/Tokenizer.js' {
+  import type { KuromojiToken } from 'kuromoji-token';
+  import type DynamicDictionaries from 'kuromoji/src/dict/DynamicDictionaries.js';
+  export default class Tokenizer {
+    constructor(dic: DynamicDictionaries);
+    tokenize(s: string): KuromojiToken[];
+  }
 }
 declare module 'kuromoji-token' {
   export interface KuromojiToken {
