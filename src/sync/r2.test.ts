@@ -17,6 +17,7 @@ describe('bucketUrl: where the bucket lives', () => {
     ['R2 by default, built from the account id', cfg(), 'https://acc123.r2.cloudflarestorage.com/my-bucket'],
     ['custom endpoint, path-style', cfg({ endpoint: 'http://127.0.0.1:9000' }), 'http://127.0.0.1:9000/my-bucket'],
     ['trailing slashes on the endpoint are ignored', cfg({ endpoint: 'https://s3.example.com//' }), 'https://s3.example.com/my-bucket'],
+    ['Tigris, whose buckets answer on their own host', cfg({ endpoint: 'https://t3.storage.dev' }), 'https://my-bucket.t3.storage.dev'],
     ['an empty endpoint (blank form field) means R2', cfg({ endpoint: '' }), 'https://acc123.r2.cloudflarestorage.com/my-bucket'],
   ])('%s', (_n, c, want) => expect(bucketUrl(c)).toBe(want));
 });
@@ -31,7 +32,7 @@ async function closedPort(): Promise<number> {
 }
 
 describe('network failure (a closed port, real connection refusal)', () => {
-  it('explains the likely CORS cause with the rule to paste, and never leaks the credentials', async () => {
+  it('explains the likely causes, and never leaks the credentials', async () => {
     const storage = memoryStorage();
     await storage.write('settings.json', '{}');
     const c = cfg({ endpoint: `http://127.0.0.1:${await closedPort()}` });
@@ -39,8 +40,8 @@ describe('network failure (a closed port, real connection refusal)', () => {
       () => undefined,
       (e: Error) => e,
     );
-    expect(err?.message).toContain('Could not reach R2');
-    expect(err?.message).toContain('AllowedOrigins');
+    expect(err?.message).toContain('Could not reach the bucket');
+    expect(err?.message).toContain('CORS rule');
     expect(err?.message).not.toContain(c.secretAccessKey);
     expect(err?.message).not.toContain(c.accessKeyId);
     expect(String(err?.cause ?? '')).not.toContain(c.secretAccessKey);

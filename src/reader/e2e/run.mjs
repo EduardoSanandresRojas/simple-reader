@@ -14,7 +14,7 @@ const pw = await loadPlaywright();
 if (!pw) throw new Error('Playwright not found: set PLAYWRIGHT_DIR');
 const { createServer } = await import(pathToFileURL(join(repo, 'node_modules/vite/dist/node/index.js')).href);
 
-const server = await createServer({ root: repo, logLevel: 'error', optimizeDeps: { include: ['pdfjs-dist', 'kuroshiro', 'kuromoji/build/kuromoji.js'] } });
+const server = await createServer({ root: repo, logLevel: 'error', optimizeDeps: { include: ['pdfjs-dist', 'kuroshiro', 'kuromoji/src/Tokenizer.js', 'kuromoji/src/dict/DynamicDictionaries.js'] } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await launchChromium(pw);

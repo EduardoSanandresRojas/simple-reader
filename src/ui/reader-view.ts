@@ -1,10 +1,10 @@
 import { bookmarkOn, createAnnotation, editAnnotation, mergeAnnotationFiles, previewText, putAnnotation, removeAnnotation, upsertMark } from '../annotations';
-import type { Annotation, BookMeta, HighlightColor, Progress, ReaderHandle, ReaderSettings, TextDirection, TextSelection, TocItem, ViewSettings } from '../types';
+import type { Annotation, BookMeta, HighlightColor, Progress, ReaderHandle, ReaderSettings, SavedWord, TextDirection, TextSelection, TocItem, ViewSettings } from '../types';
 import { takePendingFind } from '../library/pending-find';
 import { markOpened } from '../library/recent';
 import { syncBookQuietly } from '../sync/auto';
 import { FINISHED, nextVolume } from '../library/volumes';
-import { getAnnotations, getBookBlob, getProgress, listBooks, saveAnnotations, saveProgress, setWriting } from '../storage/library';
+import { getAnnotations, getBookBlob, getMokuro, getProgress, listBooks, saveAnnotations, saveProgress, setWriting } from '../storage/library';
 import { createAnnotationsPanel } from './annotations-panel';
 import { h, icon, iconButton, sheet, toast } from './dom';
 import { createPopup } from './popup';
@@ -12,6 +12,8 @@ import { fractionFromSlider, keyAction, progressLabel, sliderPosition } from './
 import { createSearchPanel } from './search-panel';
 import { createSettings, type App } from './settings';
 import { debounce } from './timing';
+import { isSaved, toggleWord } from '../words/model';
+import { loadWords, updateWords } from '../words/store';
 
 const HIDE_AFTER_MS = 3500;
 /** Opening waits this long for the bucket's position; leaving can take longer because nobody is waiting. */
@@ -23,11 +25,12 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   const docs = new Set<Document>(); // rendered EPUB documents, kept so furigana can be re-applied
   let direction: TextDirection = book.writing ?? 'book'; // this book's EPUB text direction
   const settings = createSettings(app, {
-    comic: book.format === 'cbz',
+    format: book.format,
     writing: book.format === 'epub' ? { value: direction, onChange: changeWriting } : undefined,
   });
   let handle: ReaderHandle | null = null;
   let items: Annotation[] = []; // every highlight, note and bookmark of this book, tombstones included
+  let words: SavedWord[] = []; // the saved words of every book: they are underlined in this one too
   let where = { location: '', label: '' }; // the last reported position
   let writing: Promise<unknown> = Promise.resolve(); // saves run one after the other
   let disposed = false;
@@ -63,6 +66,11 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
     note: (sel, note) => mark(sel, { note }),
     update: edit,
     remove: (id) => commit(removeAnnotation(items, id, Date.now())),
+    isSaved: (r) => isSaved(words, r),
+    async toggleWord(r, sel) {
+      words = await updateWords((all) => toggleWord(all, r, { sentence: sel.context, book }, Date.now()));
+      handle?.setWords?.(words);
+    },
   });
   const panel = createAnnotationsPanel(book, {
     jump: (a) => {
@@ -123,15 +131,16 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
   const edgeR = h('div', { class: 'edge edge-r', 'aria-hidden': 'true', onclick: () => turn(flipped() ? -1 : 1) });
   function drawEdges() {
     const f = flipped();
+    view.classList.toggle('scrolls', book.format === 'epub' && app.settings.scrolled && !f);
     edgeL.dataset.turn = f ? 'next' : 'prev';
     edgeR.dataset.turn = f ? 'prev' : 'next';
     edgeL.replaceChildren(icon(f ? 'next' : 'back'));
     edgeR.replaceChildren(icon(f ? 'back' : 'next'));
   }
-  drawEdges();
   const hot = (cls: string) => h('div', { class: `hot ${cls}`, 'aria-hidden': 'true', onpointerdown: showChrome, onpointermove: showChrome });
 
   const view = h('div', { class: 'reader' }, stage, loading, edgeL, edgeR, hot('hot-top'), hot('hot-bottom'), top, bottom);
+  drawEdges();
   root.replaceChildren(view, settings.el, toc, panel.el, searchPanel.el);
 
   // --- auto-hiding chrome ---
@@ -328,12 +337,14 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
     try {
       if (await syncBookQuietly(book.id, OPEN_SYNC_MS, () => void catchUp().catch(() => {}))) toast('Continuing where you stopped on another device.');
       if (disposed) return;
-      const [{ openBook }, blob, saved, notes, library] = await Promise.all([
+      const [{ openBook }, blob, saved, notes, library, kept, mokuro] = await Promise.all([
         import('../reader/index'),
         getBookBlob(book.id),
         getProgress(book.id).catch(() => null),
         getAnnotations(book.id).catch(() => ({ bookId: book.id, items: [] as Annotation[] })),
         listBooks().catch(() => [] as BookMeta[]),
+        loadWords().catch(() => []),
+        book.format === 'cbz' ? getMokuro(book.id).catch(() => undefined) : undefined,
       ]);
       if (disposed) return;
       next = nextVolume(library, book.id);
@@ -341,6 +352,7 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
       const opened = await openBook(blob, book.format, stage, {
         settings: viewOf(app.settings),
         location: saved?.location,
+        mokuro,
         onDocLoad,
         getBars: () => ({ top: top.offsetHeight, bottom: bottom.offsetHeight }),
       });
@@ -350,6 +362,8 @@ export function mountReader(root: HTMLElement, book: BookMeta, app: App, onBack:
       loading.remove();
       items = notes.items;
       opened.setAnnotations(items);
+      words = kept;
+      opened.setWords?.(words);
       opened.onAnnotationClick((id, rect) => {
         const a = items.find((i) => i.id === id && !i.deleted);
         if (a) popup.showAnnotation(a, rect);

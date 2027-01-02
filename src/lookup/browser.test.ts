@@ -46,7 +46,7 @@ describe.skipIf(!playwright)('in a real browser', () => {
       logLevel: 'silent',
       server: { port: 0, host: '127.0.0.1' },
       // pre-bundle the CommonJS kuromoji stack up front so Vite doesn't reload the page mid-test
-      optimizeDeps: { include: ['kuroshiro', 'kuromoji'] },
+      optimizeDeps: { include: ['kuroshiro', 'kuromoji/src/Tokenizer.js', 'kuromoji/src/dict/DynamicDictionaries.js'] },
     });
     await server.listen();
     url = `${server.resolvedUrls.local[0]}src/lookup/browser/harness.html`;
@@ -228,12 +228,12 @@ describe.skipIf(!playwright)('in a real browser', () => {
       await load();
       expect(await page.evaluate("window.sr.cacheGet('word0')")).toBeUndefined();
       expect(await page.evaluate("window.sr.cacheGet('word319')")).toMatchObject({ word: 'word319' });
-      expect(await page.evaluate("JSON.parse(localStorage.getItem('sr.lookup.v1')).word300.word")).toBe('word300');
-      expect(await page.evaluate("Object.keys(JSON.parse(localStorage.getItem('sr.lookup.v1'))).length")).toBe(300);
+      expect(await page.evaluate("JSON.parse(localStorage.getItem('sr.lookup.v2')).word300.word")).toBe('word300');
+      expect(await page.evaluate("Object.keys(JSON.parse(localStorage.getItem('sr.lookup.v2'))).length")).toBe(300);
     });
 
     it('survives blocked or corrupt localStorage', async () => {
-      await page.evaluate("localStorage.setItem('sr.lookup.v1', '{not json')");
+      await page.evaluate("localStorage.setItem('sr.lookup.v2', '{not json')");
       await load();
       expect(await page.evaluate("window.sr.cacheGet('猫')")).toBeUndefined();
       expect(await page.evaluate("window.sr.cacheSet('x', { word: 'x', lang: 'en', definitions: [], source: 't' }); window.sr.cacheGet('x').word")).toBe('x');
@@ -242,8 +242,19 @@ describe.skipIf(!playwright)('in a real browser', () => {
     it('answers with a typed offline error when there is no connection and nothing local to say', async () => {
       await context.setOffline(true);
       try {
-        const { error } = await page.evaluate("window.sr.lookup('lighthouse', 'The lighthouse was on the hill.')");
+        const { error } = await page.evaluate("window.sr.lookup('xqzt', 'The xqzt was on the hill.')");
         expect(error).toMatchObject({ code: 'offline' });
+      } finally {
+        await context.setOffline(false);
+      }
+    }, 60_000);
+
+    it('answers English offline from the dictionary, also for an inflected word', async () => {
+      await page.evaluate("window.sr.lookup('tower', 'A tower.')"); // any English lookup brings the dictionary
+      await context.setOffline(true);
+      try {
+        const { ok } = await page.evaluate("window.sr.lookup('children', 'The children ran.')");
+        expect(ok).toMatchObject({ lang: 'en', base: 'child', translation: 'niño', source: 'WikDict' });
       } finally {
         await context.setOffline(false);
       }

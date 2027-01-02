@@ -4,19 +4,9 @@ import { HIGHLIGHT_FILL } from '../annotations/paint';
 import { describeAnnotation } from '../annotations/present';
 import type { Annotation, BookMeta } from '../types';
 import { noteEditor } from './annotate-row';
-import { h, icon, iconButton, sheet, toast } from './dom';
+import { download, h, icon, iconButton, sheet, toast } from './dom';
 
 export const EMPTY_MESSAGE = 'No highlights, notes or bookmarks yet. Select text to highlight it or add a note, or use the bookmark button.';
-
-/** Hands a Markdown file to the browser's download. */
-function download(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const a = h('a', { href: url, download: filename });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 /** The Annotations side sheet: every highlight, note and bookmark of the book, with jump, edit, delete, export. */
 export function createAnnotationsPanel(
@@ -62,7 +52,7 @@ export function createAnnotationsPanel(
       h('div', { class: 'toc notes' },
         h('div', { class: 'set-head' }, h('h2', {}, 'Annotations'), iconButton('close', 'Close annotations', () => dlg.close())),
         h('div', { class: 'notes-tools' },
-          h('button', { class: 'btn small', type: 'button', disabled: none, onclick: () => download(exportFilename(book), markdown()) }, icon('download'), 'Export'),
+          h('button', { class: 'btn small', type: 'button', disabled: none, onclick: () => download(exportFilename(book), markdown(), 'text/markdown') }, icon('download'), 'Export'),
           h('button', {
             class: 'btn small', type: 'button', disabled: none,
             onclick: () => void copy(),

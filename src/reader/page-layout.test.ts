@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pageLayout, type PageLayoutInput } from './page-layout';
 
 const at = (width: number, height: number, over: Partial<PageLayoutInput> = {}) =>
-  pageLayout({ width, height, layout: 'auto', fontSize: 100, vertical: false, topBar: 56, bottomBar: 88, ...over });
+  pageLayout({ width, height, layout: 'auto', margins: 'normal', fontSize: 100, vertical: false, topBar: 56, bottomBar: 88, ...over });
 
 describe('pageLayout line length', () => {
   it('keeps a line to about 40 em at the default font size, whatever the window', () => {
@@ -10,6 +10,13 @@ describe('pageLayout line length', () => {
     expect(at(1920, 1080).maxInline).toBe(640);
     expect(at(2560, 1440).maxInline).toBe(640);
     expect(at(1920, 1080, { layout: 'single' }).maxInline).toBe(640);
+  });
+
+  it('lets the line grow with narrow margins and shortens it with wide ones', () => {
+    const [narrow, normal, wide] = (['narrow', 'normal', 'wide'] as const).map((margins) => at(1920, 1080, { margins }));
+    expect(narrow!.maxInline).toBeGreaterThan(normal!.maxInline);
+    expect(normal!.maxInline).toBeGreaterThan(wide!.maxInline);
+    expect([narrow!.gap, normal!.gap, wide!.gap]).toEqual(['3%', '7%', '12%']);
   });
 
   it('grows the line with the font size', () => {
@@ -87,14 +94,14 @@ describe('pageLayout margin (rows for the toolbars)', () => {
 
 describe('pageLayout edge cases', () => {
   it('returns the defaults for zero or negative sizes, never NaN', () => {
-    expect(at(0, 0)).toEqual({ maxInline: 720, maxBlock: 1440, maxColumns: 2, margin: 48 });
-    expect(at(-100, 500)).toEqual({ maxInline: 720, maxBlock: 1440, maxColumns: 2, margin: 48 });
+    expect(at(0, 0)).toEqual({ maxInline: 720, maxBlock: 1440, maxColumns: 2, margin: 48, gap: '7%' });
+    expect(at(-100, 500)).toEqual({ maxInline: 720, maxBlock: 1440, maxColumns: 2, margin: 48, gap: '7%' });
     expect(at(0, 0, { layout: 'single' }).maxColumns).toBe(1);
   });
 
   it('ignores sizes and font sizes that are not finite numbers', () => {
     const g = at(1920, 1080, { topBar: NaN, bottomBar: Infinity, fontSize: NaN });
-    for (const v of Object.values(g)) expect(Number.isFinite(v)).toBe(true);
+    for (const v of Object.values(g)) expect(v === '7%' || Number.isFinite(v)).toBe(true);
     expect(g.margin).toBe(48);
     expect(g.maxInline).toBe(640);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Theme, ViewSettings } from '../types';
 import { epubCss, THEMES } from './theme';
 
-const base: ViewSettings = { theme: 'light', fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, webtoon: false, writing: 'book' };
+const base: ViewSettings = { theme: 'light', fontSize: 100, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout: 'auto', rtl: true, webtoon: false, writing: 'book' };
 const with_ = (over: Partial<ViewSettings>) => ({ ...base, ...over });
 const THEME_NAMES = Object.keys(THEMES) as Theme[];
 // Readings (<rt>, <rp>) can never start, end or sit inside a selection, in any theme or writing mode.
@@ -19,14 +19,21 @@ describe('epubCss, book text direction', () => {
   });
 
   it('is identical to the output before the setting existed, plus exactly the reading rule', () => {
-    expect(epubCss(base)).toBe(`
+    // The blank lines are the typeface and the line spacing: the book's own unless the reader chooses.
+    expect(epubCss(base).replace(/\n\s*\n/g, '\n')).toBe(`
     html { background: #ffffff !important; color: #1a1a1a !important;  }
     body { background: transparent !important; color: #1a1a1a !important; }
-    
+    ::highlight(sr-saved-word) { text-decoration: underline 2px #35c27a; }
     ::selection { background: #b3d4fc; color: inherit; }
     ${READING_RULE}
   `);
   });
+});
+
+it('a chosen typeface and line spacing win over the book, but code keeps its typeface', () => {
+  const css = epubCss({ ...base, font: 'serif', lineHeight: 180 });
+  expect(css).toMatch(/:not\(pre, code[^{]*\{ font-family: Georgia[^}]*!important/);
+  expect(css).toMatch(/line-height: 1\.8 !important/);
 });
 
 describe('epubCss, horizontal text direction', () => {

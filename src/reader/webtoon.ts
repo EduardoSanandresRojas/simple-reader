@@ -16,6 +16,8 @@ export interface StripOptions {
   total: number;
   /** The bytes of one page, 1-based. */
   read(page: number): Promise<Blob>;
+  /** What to lay over a page's image, if anything (its text). */
+  over?(page: number, img: HTMLImageElement): HTMLElement | undefined;
   /** Percent of the window's width. */
   zoom: number;
   /** The page to start on. */
@@ -29,6 +31,7 @@ export function openStrip(root: HTMLElement, opts: StripOptions): Strip {
   column.className = 'sr-strip';
   column.style.cssText = `flex:none;align-self:flex-start;margin:0 auto;width:${opts.zoom}%`;
   const slots = Array.from({ length: opts.total }, () => document.createElement('div'));
+  for (const slot of slots) slot.style.position = 'relative';
   column.append(...slots);
   root.append(column);
   // The strip keeps its own anchor in layout(), so the browser must not shift it too. Focus lets the arrow keys scroll it.
@@ -101,7 +104,8 @@ export function openStrip(root: HTMLElement, opts: StripOptions): Strip {
       return;
     }
     shown.set(p, url);
-    slots[p - 1]!.replaceChildren(img);
+    const over = opts.over?.(p, img);
+    slots[p - 1]!.replaceChildren(img, ...(over ? [over] : []));
     if (img.naturalWidth) layout(() => (ratios[p - 1] = img.naturalHeight / img.naturalWidth));
   }
 

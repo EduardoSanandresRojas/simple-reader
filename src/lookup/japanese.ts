@@ -1,6 +1,6 @@
 // Offline part of a Japanese lookup: reading, romaji and the JMdict entry.
 import { readings, tokenize } from './ja';
-import { type Entry, type Jmdict, findEntry } from './jmdict';
+import { type Entry, type Jmdict, findEntries } from './jmdict';
 
 export interface JapaneseLocal {
   reading: string;
@@ -8,6 +8,10 @@ export interface JapaneseLocal {
   /** Dictionary form of the first word, when the selection is inflected or longer than a word. */
   lemma?: string;
   entry?: Entry;
+  /** The spelling the entries were found under. */
+  form?: string;
+  /** Further entries of that spelling, best first. */
+  others: Entry[];
 }
 
 export async function lookupJapaneseLocal(text: string, dict: Jmdict | undefined): Promise<JapaneseLocal> {
@@ -17,6 +21,7 @@ export async function lookupJapaneseLocal(text: string, dict: Jmdict | undefined
   // The dictionary form only stands for the selection when the rest is grammar (食べ|ま|し|た), not another word.
   const justOneWord = tokens.slice(1).every((t) => t.pos === '助動詞' || t.pos === '助詞' || t.pos_detail_1 === '非自立');
   const candidates = [{ form: text }, ...(justOneWord && lemma ? [{ form: lemma, reading: first?.reading }] : [])];
-  const entry = dict && findEntry(dict, candidates);
-  return { reading, romaji, lemma, entry };
+  const found = dict && findEntries(dict, candidates);
+  const [entry, ...others] = found?.entries ?? [];
+  return { reading, romaji, lemma, entry, form: found?.form, others };
 }

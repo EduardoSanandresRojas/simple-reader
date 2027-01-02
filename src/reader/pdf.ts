@@ -1,6 +1,6 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { HIGHLIGHT_FILL, SEARCH_FILL, highlightStyle } from '../annotations/paint';
-import type { Annotation, OpenBookOptions, ReaderHandle, ReaderSettings, SearchHit, TextSelection, TocItem } from '../types';
+import type { Annotation, OpenBookOptions, ReaderHandle, ReaderSettings, SavedWord, SearchHit, TextSelection, TocItem } from '../types';
 import { type Box, decodeLocation, encodeLocation, hit, normalizeRects } from './pdf-highlights';
 import { fractionOfPage, pageFromFraction, parsePage } from './pdf-nav';
 import { pageHits, pageText, pieceSpans } from './pdf-search';
@@ -8,6 +8,7 @@ import { matchesIn } from './search-results';
 import { loadPdf, pdfjs } from './pdfjs';
 import { readSelection, replayable } from './selection';
 import { THEMES } from './theme';
+import { markWords } from './word-marks';
 
 const PAD = 16;
 
@@ -39,6 +40,7 @@ export async function openPdf(blob: Blob, container: HTMLElement, opts: OpenBook
   const relocates = replayable<{ location: string; fraction: number; label?: string }>();
   let clicks: (id: string, rect: TextSelection['rect']) => void = () => {};
   let marks: Annotation[] = []; // every highlight of the book; only the current page's are drawn
+  let words: SavedWord[] = [];
   let query = ''; // the search whose matches are painted on every page, until it is cleared
   let matchBoxes: Box[] = []; // the matches of `query` on the current page
   let settings: ReaderSettings = opts.settings;
@@ -111,6 +113,9 @@ export async function openPdf(blob: Blob, container: HTMLElement, opts: OpenBook
     drawSearch();
   }
 
+  /** Each piece of the text layer is read alone: joined, the end of a line and the start of the next would make one word. */
+  const showWords = () => markWords(textLayerEl, words, (n) => n.parentElement);
+
   /** A tap that ends an empty selection on a highlight opens it; the one drawn last is on top, so it wins. */
   function onPageClick(e: MouseEvent) {
     if (!document.getSelection()?.isCollapsed) return;
@@ -168,6 +173,7 @@ export async function openPdf(blob: Blob, container: HTMLElement, opts: OpenBook
     await tl.render().catch(() => {});
     if (id !== renderId) return;
     paintSearch();
+    void showWords();
     relocates.emit({ location: String(page), fraction: fractionOfPage(page, total), label: `${page} / ${total}` });
   }
 
@@ -248,6 +254,10 @@ export async function openPdf(blob: Blob, container: HTMLElement, opts: OpenBook
     setAnnotations(items) {
       marks = items;
       drawMarks();
+    },
+    setWords(next) {
+      words = next;
+      void showWords();
     },
     onAnnotationClick(cb) {
       clicks = cb;

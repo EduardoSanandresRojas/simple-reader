@@ -1,14 +1,17 @@
 // Comic archives (.cbz zip, .cbr rar) of page images, shown one spread at a time or, with the webtoon setting, as one
 // vertical strip (webtoon.ts). Pages are decoded from the zip only while they are near the current spread or the view,
 // so a long book never sits fully decoded in memory.
-import type { OpenBookOptions, ReaderHandle, ReaderSettings } from '../types';
+import type { OpenBookOptions, ReaderHandle, ReaderSettings, SavedWord, TextSelection } from '../types';
 import { openComicArchive } from './comic-archive';
 import { displayOrder, pagesToKeep, sortPageNames, spreadOf, stepPage } from './manga-nav';
 import { fractionOfPage, pageFromFraction, parsePage } from './pdf-nav';
-import { replayable } from './selection';
+import { matchPages, parseMokuro, textLayer } from './mokuro';
+import { readSelection, replayable } from './selection';
 import { loadUnrarWasm } from './rar-wasm';
 import { THEMES } from './theme';
 import { openStrip, type Strip } from './webtoon';
+import { markWords } from './word-marks';
+import { installWordSelect } from './word-select';
 
 /** 'auto' shows two pages side by side once the window is at least this many times wider than tall. */
 const SPREAD_RATIO = 1.1;
@@ -24,6 +27,10 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
     throw new Error('no pages: the archive holds no images');
   }
   const total = names.length;
+  const inside = archive.names.find((n) => /\.mokuro$/i.test(n));
+  const ocrFile = opts.mokuro ?? (inside ? await archive.read(inside).catch(() => undefined) : undefined);
+  // A damaged file costs the text, not the comic.
+  const ocr = ocrFile ? matchPages(names, await ocrFile.text().then(parseMokuro).catch(() => [])) : [];
 
   const root = document.createElement('div');
   root.className = 'sr-manga';
@@ -32,6 +39,7 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
   const spreadEl = document.createElement('div');
   root.append(spreadEl);
 
+  const selects = replayable<TextSelection>();
   const relocates = replayable<{ location: string; fraction: number; label?: string }>();
   let settings: ReaderSettings = opts.settings;
   let page = parsePage(opts.location, total); // normalised to the first page of its spread on each render
@@ -39,6 +47,7 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
   let renderId = 0; // a newer render supersedes older ones still loading
   let destroyed = false;
   const urls = new Map<number, string>(); // object URLs of the decoded window, by page number
+  let words: SavedWord[] = [];
   let strip: Strip | null = null; // the webtoon strip, while that setting is on
 
   /** Two pages side by side only in 'auto' layout and only when the window is wide. */
@@ -48,6 +57,29 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
   const loadPage = (p: number) => archive.read(names[p - 1]!);
 
   const report = (p: number) => relocates.emit({ location: String(p), fraction: fractionOfPage(p, total), label: `${p} / ${total}` });
+
+  /** The page's text, laid over its image. */
+  function over(p: number, img: HTMLImageElement): HTMLElement | undefined {
+    const page = ocr[p - 1];
+    if (!page?.blocks.length) return undefined;
+    setTimeout(showWords); // once it is in the page
+    return textLayer(page, img);
+  }
+  const showWords = () => void (ocr.some(Boolean) && markWords(root, words));
+
+  let selTimer: ReturnType<typeof setTimeout> | undefined;
+  const onSelChange = () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      const bubble = document.getSelection()?.anchorNode?.parentElement?.closest<HTMLElement>('.sr-ocr');
+      const sel = bubble && root.contains(bubble) ? readSelection(document, bubble) : null;
+      if (sel) selects.emit({ ...sel, text: sel.text.replace(/\s*\n\s*/g, '') }); // a word can run on to the bubble's next line
+    }, 250);
+  };
+  if (ocr.some(Boolean)) {
+    document.addEventListener('selectionchange', onSelChange);
+    installWordSelect(root, () => false);
+  }
 
   async function render() {
     if (destroyed || strip) return;
@@ -79,6 +111,7 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
       const img = document.createElement('img');
       img.src = urls.get(p)!;
       img.alt = `Page ${p}`;
+      img.dataset.page = String(p);
       img.draggable = false;
       img.style.cssText = `display:block;width:${100 / spread.length}%;height:auto;max-height:100%;min-width:0;object-fit:contain;user-select:none`;
       return img;
@@ -88,8 +121,8 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
 
     // Zoom by the font-size setting; above 100% the root scrolls.
     const zoom = settings.fontSize; // percent of the window, as a size
-    spreadEl.style.cssText = `display:flex;align-items:center;justify-content:center;flex:none;margin:auto;width:${zoom}%;height:${zoom}%`;
-    spreadEl.replaceChildren(...imgs);
+    spreadEl.style.cssText = `position:relative;display:flex;align-items:center;justify-content:center;flex:none;margin:auto;width:${zoom}%;height:${zoom}%`;
+    spreadEl.replaceChildren(...imgs, ...imgs.flatMap((img) => over(Number(img.dataset.page), img) ?? []));
     root.style.background = THEMES[settings.theme].bg;
     report(page);
   }
@@ -101,7 +134,7 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
       for (const url of urls.values()) URL.revokeObjectURL(url);
       urls.clear();
       spreadEl.remove();
-      strip = openStrip(root, { total, read: loadPage, zoom: settings.fontSize, page, onPage: (p) => { page = p; report(p); } });
+      strip = openStrip(root, { total, read: loadPage, over, zoom: settings.fontSize, page, onPage: (p) => { page = p; report(p); } });
     } else if (!settings.webtoon && strip) {
       strip.destroy();
       strip = null;
@@ -146,6 +179,9 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
     destroyed = true;
     renderId++;
     clearTimeout(resizeTimer);
+    clearTimeout(selTimer);
+    document.removeEventListener('selectionchange', onSelChange);
+    selects.clear();
     ro.disconnect();
     strip?.destroy();
     for (const url of urls.values()) URL.revokeObjectURL(url);
@@ -177,9 +213,13 @@ export async function openCbz(blob: Blob, container: HTMLElement, opts: OpenBook
       else if (strip) strip.zoom(s.fontSize);
       else if (redraw) void render();
     },
-    onSelect() {},
+    onSelect: selects.on,
     onRelocate: relocates.on,
-    // Comics have no text to select, highlight or link: the view's annotation features stay off.
+    setWords(next) {
+      words = next;
+      showWords();
+    },
+    // A comic has no text of its own to highlight or link: the view's annotation features stay off.
     setAnnotations() {},
     onAnnotationClick() {},
     here: () => ({ location: String(page), text: '', label: `Page ${page}` }),

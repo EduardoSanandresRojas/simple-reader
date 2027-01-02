@@ -77,7 +77,7 @@ h1, h2, h3, p, ul, ol { margin: 0; }
 /* padding: Safari on iOS 16 and 17 gives every button 1em at each side, which pushed the icons off centre. */
 button { padding: 0; font: inherit; color: inherit; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 input, select, textarea { -webkit-appearance: none; appearance: none; }
-input[type='checkbox'] { -webkit-appearance: auto; appearance: auto; flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+input[type='checkbox'], input[type='radio'] { -webkit-appearance: auto; appearance: auto; flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 input[type='search']::-webkit-search-decoration { display: none; }
 ::selection { background: var(--mark); color: var(--on-mark); }
 mark { padding: 0 2px; border-radius: 3px; background: var(--mark); color: var(--on-mark); }
@@ -486,7 +486,7 @@ dialog.sheet-toc[open] { animation: slide-in 0.22s ease-out; }
 
 .fields { display: grid; gap: 10px; margin-bottom: 14px; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.field input {
+.field input, .field textarea {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
@@ -496,6 +496,16 @@ dialog.sheet-toc[open] { animation: slide-in 0.22s ease-out; }
   font: inherit;
   font-size: 16px; /* avoids iOS zoom-on-focus */
 }
+textarea.paste { min-height: 76px; padding: 10px 12px; resize: vertical; }
+.cloud { display: grid; gap: 10px; margin-bottom: 10px; }
+.cloud .note { margin: 0; }
+.cloud-on { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.cloud-on .icon { color: var(--mark); }
+.option { display: flex; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; }
+.option span { display: grid; }
+.option small { font-size: 13px; color: var(--muted); }
+.steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 10px; font-size: 15px; list-style: decimal; }
+.steps .btn { margin: 8px 8px 0 0; }
 .field input:focus-visible { outline-offset: 0; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
 .row .btn { flex: 1; }
@@ -554,6 +564,10 @@ dialog.sheet-toc[open] { animation: slide-in 0.22s ease-out; }
 .pop-head .icon-btn { margin: -3px -6px 0 0; }
 .pop-reading { margin-top: 4px; font-size: 24px; line-height: 1.3; }
 .pop-romaji { font-size: 19px; }
+.pop-base { margin-top: 8px; font-size: 15px; color: var(--muted); }
+.pop-base b { color: var(--text); font-weight: 600; }
+.pop-other { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pop-other > p { font-size: 18px; }
 .pop-translation { margin-top: 12px; font-size: 18px; font-weight: 550; }
 .pop-defs { margin-top: 8px; padding-left: 20px; font-size: 15px; color: var(--text); }
 .pop-defs li + li { margin-top: 3px; }
@@ -768,6 +782,20 @@ dialog.folder-sheet { width: min(420px, calc(100vw - 32px)); max-height: 90dvh; 
 .btn.small { min-height: 40px; padding: 0 12px; font-size: 14px; gap: 6px; }
 .btn.small .icon { width: 16px; height: 16px; }
 .icon-btn.on .icon { fill: var(--mark); }
+/* The text of a manga page (src/reader/mokuro.ts). Above the page-turn zones, which would take the taps near the edges. */
+.sr-ocr-layer { position: absolute; z-index: 3; container-type: size; pointer-events: none; }
+.sr-ocr { position: absolute; display: flex; flex-direction: column; margin: 0; white-space: nowrap; color: transparent; pointer-events: auto; cursor: text; user-select: text; -webkit-user-select: text; }
+.sr-ocr:hover { color: #17181c; background: #fff; outline: 2px solid #fff; z-index: 1; }
+::highlight(sr-saved-word) { text-decoration: underline 2px var(--mark); }
+.scrolls .edge { display: none; } /* they would take the wheel and the swipe */
+.choices .seg + h3 { margin-top: 20px; }
+.word { display: flex; gap: 4px; padding: 12px 4px 12px 12px; border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 110px; }
+.word-body { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 15px; overflow-wrap: anywhere; }
+.word-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.word-head b { font-size: 19px; font-weight: 650; }
+.word-sentence { color: var(--muted); font-size: 14px; }
+.word-book { color: var(--muted); font-size: 12px; }
+.notes-tools { align-items: center; }
 .pop-tools { margin-top: 8px; }
 .pop-tools:empty { display: none; }
 .annotate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

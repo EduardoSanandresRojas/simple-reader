@@ -1,5 +1,5 @@
 import './ui/styles.css';
-import { getSettings, listBooks, saveSettings } from './storage/library';
+import { DEFAULT_SETTINGS, getSettings, listBooks, saveSettings } from './storage/library';
 import { trackInstallPrompt } from './pwa/install';
 import { registerServiceWorker } from './pwa/register';
 import { checkForUpdate } from './native/release-check';
@@ -44,17 +44,10 @@ function applyTheme(theme: Theme) {
 }
 
 async function createApp(): Promise<App> {
-  const saved: Partial<ReaderSettings> = await getSettings().catch(() => ({}));
+  const saved = await getSettings().catch(() => DEFAULT_SETTINGS);
   const listeners = new Set<(s: ReaderSettings) => void>();
   const app: App = {
-    settings: {
-      theme: resolveTheme(storedTheme(), dark.matches),
-      fontSize: saved.fontSize ?? 100,
-      furigana: saved.furigana ?? 'off',
-      layout: saved.layout ?? 'auto',
-      rtl: saved.rtl ?? true,
-      webtoon: saved.webtoon ?? false,
-    },
+    settings: { ...saved, theme: resolveTheme(storedTheme(), dark.matches) },
     update(patch, remember = true) {
       app.settings = { ...app.settings, ...patch };
       if (patch.theme) {

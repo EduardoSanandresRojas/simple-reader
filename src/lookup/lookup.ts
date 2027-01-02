@@ -1,8 +1,9 @@
 import type { LookupResult } from '../types';
 import { cacheGet, cacheSet } from './cache';
+import { type EnglishEntry, findEnglish, loadEnEs } from './english';
 import { LookupError } from './errors';
 import { lookupJapaneseLocal } from './japanese';
-import { type Jmdict, loadJmdict } from './jmdict';
+import { type Entry, type Jmdict, loadJmdict } from './jmdict';
 import { type Translation, translate } from './providers';
 import { cleanSelection, detectScript, guessLatinLang } from './script';
 import { fetchExtract, parseDefinitions } from './wiktionary';
@@ -16,10 +17,18 @@ function asLookupError(e: unknown): LookupError {
   return new LookupError(offline ? 'offline' : 'network', offline ? 'Sin conexión.' : 'El servicio no respondió.');
 }
 
+/** A dictionary can list many rare homographs; the popup has room for the likeliest. */
+const MAX_OTHERS = 3;
+const inEnglish = (e: Entry) => e.en.map((d) => `(en) ${d}`);
+
 async function lookupJapanese(word: string): Promise<LookupResult> {
   const dict: Jmdict | undefined = await loadJmdict().catch(() => undefined);
-  const { reading, romaji, entry } = await lookupJapaneseLocal(word, dict);
-  const result: LookupResult = { word, lang: 'ja', reading, romaji, definitions: [], source: 'kuromoji' };
+  const { reading, romaji, entry, form, others } = await lookupJapaneseLocal(word, dict);
+  const result: LookupResult = {
+    word, lang: 'ja', reading, romaji, definitions: [], source: 'kuromoji',
+    ...(entry && form && form !== word ? { base: form, baseReading: entry.reading } : {}),
+    ...(others.length ? { others: others.slice(0, MAX_OTHERS).map((e) => ({ reading: e.reading, definitions: e.es.length ? e.es : inEnglish(e) })) } : {}),
+  };
 
   if (entry?.es.length) {
     return { ...result, definitions: entry.es, translation: entry.es[0]!.split(',')[0], source: 'JMdict (es)' };
@@ -34,7 +43,7 @@ async function lookupJapanese(word: string): Promise<LookupResult> {
     return { ...result, definitions: t.alternatives, translation: t.text, source: t.provider };
   } catch {
     // The reading above is still valid offline; say honestly what is missing.
-    return { ...result, definitions: entry?.en.map((e) => `(en) ${e}`) ?? [MISSING_ES], source: entry ? 'JMdict (en)' : 'kuromoji' };
+    return { ...result, definitions: entry ? inEnglish(entry) : [MISSING_ES], source: entry ? 'JMdict (en)' : 'kuromoji' };
   }
 }
 
@@ -53,21 +62,29 @@ async function lookupLatin(word: string, context: string): Promise<LookupResult>
   }
 
   const wanted = lang === 'en' && !isPhrase;
+  // Loaded on every English lookup, so that it is on the device the day there is no connection.
+  const local = wanted ? await loadEnEs().then((d) => findEnglish(d, word), () => undefined) : undefined;
+  if (local && navigator.onLine === false) return offlineEnglish(word, local);
   const [t, extract] = await Promise.allSettled([
     translation ?? translate(word, lang === 'en' ? 'en' : 'auto'),
     wanted ? fetchExtract(word) : Promise.resolve(''),
   ]);
+  if (t.status === 'rejected' && local) return offlineEnglish(word, local);
   if (t.status === 'rejected' && extract.status === 'rejected') throw asLookupError(t.reason);
   const defs = extract.status === 'fulfilled' ? parseDefinitions(extract.value, 'Inglés') : [];
   const tr = t.status === 'fulfilled' ? t.value : undefined;
   return {
     word,
     lang,
+    ...(local?.base ? { base: local.base } : {}),
     translation: tr?.text,
-    definitions: defs.length ? defs : (tr?.alternatives ?? []),
-    source: [tr?.provider, defs.length ? 'es.wiktionary.org' : undefined].filter(Boolean).join(' + ') || 'es.wiktionary.org',
+    definitions: defs.length ? defs : (local?.definitions ?? tr?.alternatives ?? []),
+    source: [tr?.provider, defs.length ? 'es.wiktionary.org' : local ? 'WikDict' : undefined].filter(Boolean).join(' + ') || 'es.wiktionary.org',
   };
 }
+
+const offlineEnglish = (word: string, { base, translation, definitions }: EnglishEntry): LookupResult =>
+  ({ word, lang: 'en', ...(base ? { base } : {}), translation, definitions, source: 'WikDict' });
 
 async function lookupOther(word: string): Promise<LookupResult> {
   const t = await translate(word, 'auto').catch((e) => Promise.reject(asLookupError(e)));

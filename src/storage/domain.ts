@@ -1,7 +1,7 @@
 // Pure rules of the library: no OPFS, no DOM. Everything here is testable with plain values.
-import type { BookFormat, BookMeta, FuriganaMode, PageLayout, ReaderSettings, Theme } from '../types';
+import type { BookFormat, BookMeta, FontChoice, FuriganaMode, Margins, PageLayout, ReaderSettings, Theme } from '../types';
 
-export const DEFAULT_SETTINGS: ReaderSettings = { theme: 'light', fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, webtoon: false };
+export const DEFAULT_SETTINGS: ReaderSettings = { theme: 'light', fontSize: 100, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout: 'auto', rtl: true, webtoon: false };
 
 /** A book's identity is the SHA-256 of its bytes, so the same file on two devices is one book. */
 export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
@@ -23,6 +23,8 @@ export const newestFirst = (books: BookMeta[]) => [...books].sort((a, b) => b.ad
 const THEMES: Theme[] = ['light', 'dark', 'sepia'];
 const FURIGANA: FuriganaMode[] = ['off', 'furigana', 'romaji'];
 const LAYOUTS: PageLayout[] = ['auto', 'single'];
+const FONTS: FontChoice[] = ['book', 'serif', 'sans'];
+const MARGINS: Margins[] = ['narrow', 'normal', 'wide'];
 
 /** Settings come from a file the user may have edited: keep what is valid, default the rest. */
 export function mergeSettings(saved: unknown): ReaderSettings {
@@ -32,6 +34,10 @@ export function mergeSettings(saved: unknown): ReaderSettings {
     theme: THEMES.includes(s.theme as Theme) ? (s.theme as Theme) : DEFAULT_SETTINGS.theme,
     fontSize: Math.min(300, Math.max(50, size)),
     furigana: FURIGANA.includes(s.furigana as FuriganaMode) ? (s.furigana as FuriganaMode) : DEFAULT_SETTINGS.furigana,
+    font: FONTS.includes(s.font as FontChoice) ? (s.font as FontChoice) : DEFAULT_SETTINGS.font,
+    lineHeight: typeof s.lineHeight === 'number' && s.lineHeight >= 100 && s.lineHeight <= 300 ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
+    margins: MARGINS.includes(s.margins as Margins) ? (s.margins as Margins) : DEFAULT_SETTINGS.margins,
+    scrolled: typeof s.scrolled === 'boolean' ? s.scrolled : DEFAULT_SETTINGS.scrolled,
     layout: LAYOUTS.includes(s.layout as PageLayout) ? (s.layout as PageLayout) : DEFAULT_SETTINGS.layout,
     rtl: typeof s.rtl === 'boolean' ? s.rtl : DEFAULT_SETTINGS.rtl,
     webtoon: typeof s.webtoon === 'boolean' ? s.webtoon : DEFAULT_SETTINGS.webtoon,

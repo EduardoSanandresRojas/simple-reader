@@ -1,7 +1,7 @@
 // Lookup results: a Map in memory, mirrored to localStorage so repeat lookups work offline.
 import type { LookupResult } from '../types';
 
-const KEY = 'sr.lookup.v1';
+const KEY = 'sr.lookup.v2'; // v2: results with a dictionary form and further entries
 const MAX = 300;
 let memory: Map<string, LookupResult> | undefined;
 
