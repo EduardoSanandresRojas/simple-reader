@@ -40,7 +40,7 @@ async (page, env = {}) => {
       x.fillStyle = '#ddd';
       x.fillRect(0, 0, 800, 1200);
       const png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
-      const pages = [1, 2, 3, 4].map((n) => ({ img_width: 800, img_height: 1200, img_path: `00${n}.jpg`, blocks: [{ box: [300, 400, 500, 800], vertical: true, font_size: 90, lines }] }));
+      const pages = [1, 2, 3, 4].map((n) => ({ img_width: 800, img_height: 1200, img_path: `00${n}.jpg`, blocks: [{ box: [300, 400, 500, 800], vertical: true, font_size: 90, lines }, { box: [100, 900, 700, 1000], vertical: false, font_size: 90, lines: [lines.join('')] }] }));
       const text = new TextEncoder().encode(JSON.stringify({ version: '0.2.1', pages }));
       const images = Object.fromEntries([1, 2, 3, 4].map((n) => [`Vol/00${n}.png`, png]));
       return { plain: [...storeZip(images)], inside: [...storeZip({ ...images, 'Vol.mokuro': text, 'Vol/005.png': png })], text: [...text] };
@@ -66,10 +66,10 @@ async (page, env = {}) => {
     const off = [b.x - (left + 300 * scale), b.y - (top + 400 * scale), b.width - 200 * scale, b.height - 400 * scale].map(Math.round);
     ok(off.every((n) => Math.abs(n) <= 2), 'bubble off by ' + off);
   }
-  /** Clicks the first character. */
+  /** Clicks the first character of the level bubble: a font of the Linux runners gives kanji no height in a vertical one. */
   async function lookUp() {
     await page.mouse.move(640, 300);
-    const at = await bubble.evaluate((p) => {
+    const at = await page.locator('.sr-ocr').nth(1).evaluate((p) => {
       const r = document.createRange();
       r.setStart(p.firstChild.firstChild, 0);
       r.setEnd(p.firstChild.firstChild, 1);
@@ -125,6 +125,13 @@ async (page, env = {}) => {
     await page.setInputFiles('input[type=file]', [file('Inu 1.cbz', files.inside)]);
     await open('Inu 1');
     await checkPlace();
+  });
+
+  await step('a damaged .mokuro is refused', async () => {
+    await page.goto(BASE);
+    await page.locator('.card').first().waitFor();
+    await page.setInputFiles('input[type=file]', [file('Neko 1.mokuro', [123])]);
+    await page.locator('.toast', { hasText: "Couldn't add \"Neko 1.mokuro\"" }).waitFor({ timeout: 15000 });
   });
 
   return { passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };

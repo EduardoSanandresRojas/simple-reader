@@ -123,6 +123,22 @@ async (page, env = {}) => {
     await sleep(500);
   });
 
+  await step('one scroll after a jump from the contents is enough to keep the place', async () => {
+    await page.keyboard.press('Tab');
+    await page.getByRole('button', { name: 'Contents' }).click();
+    await page.locator('dialog[open] button', { hasText: /\w/ }).nth(1).click();
+    await until(async () => !(await page.locator('dialog[open]').count()), 'contents closed');
+    await sleep(800);
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 900);
+    await sleep(2000);
+    const at = [await section(), await renderer((r) => r.start)];
+    ok(at[1] > 800, 'scrolled to ' + at);
+    await page.reload();
+    await until(async () => styleOf('fontFamily'), 'text', 20000);
+    await until(async () => { const now = [await section(), await renderer((r) => r.start)]; return now[0] === at[0] && Math.abs(now[1] - at[1]) < 120; }, `place ${at} after the reload`);
+  });
+
   await step('the choices survive a reload, and pages come back with Pages', async () => {
     await page.reload();
     await until(async () => styleOf('fontFamily'), 'text', 20000);

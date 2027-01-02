@@ -201,10 +201,11 @@ export function mountLibrary(root: HTMLElement, app: App, onOpen: (id: string) =
       if (!comic) toast(`No comic is called "${titleFromFilename(f.name)}". Add it together with its .mokuro file.`, 'error');
       else {
         try {
+          (await import('../reader/mokuro')).parseMokuro(await f.text()); // throws on a damaged one
           await saveMokuro(comic.id, f);
           done++;
         } catch {
-          toast(`Couldn't add "${f.name}".`, 'error');
+          toast(`Couldn't add "${f.name}". The file may be damaged.`, 'error');
         }
       }
     }

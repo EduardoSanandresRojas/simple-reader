@@ -105,6 +105,8 @@ async (page, env = {}) => {
   await step('pasting what the dashboard shows fills the fields and connects by itself', async () => {
     refuse = false;
     auth.length = 0;
+    await setup.locator('textarea').fill('simple-reader:eyJlbmRwb2lu');
+    ok(/not complete/.test(await status()), 'a cut code');
     await setup.getByLabel('Bucket', { exact: true }).fill('');
     await setup.locator('textarea').fill(`Bucket: shelf\nAccess Key\n${KEY}\nSecret Key\n${SECRET}\nEndpoint\nhttps://gateway.storjshare.io`);
     await setup.waitFor({ state: 'detached' });

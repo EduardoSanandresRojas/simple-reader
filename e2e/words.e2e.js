@@ -137,5 +137,10 @@ async (page, env = {}) => {
     await until(async () => (await marked()).length, 'underlines');
   });
 
+  await step('a word with no clue to its language is still found without connection', async () => {
+    const r = await page.evaluate(async () => { const { lookup } = await import('/src/lookup/index.ts'); return lookup('Castle', 'Dark Castle'); });
+    eq([r.source, r.lang], ['WikDict', 'en'], 'lookup');
+  });
+
   return { passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
 }

@@ -30,7 +30,8 @@ export function openCloudSetup(host: HTMLElement, current: R2Config, onDone: () 
     for (const [key] of filled) inputs[key].value = found[key]!;
     const at = found.endpoint && readEndpoint(found.endpoint)?.id;
     if (at && at !== provider.id) choose(PROVIDERS.find((p) => p.id === at)!, false);
-    if (filled.length === FIELDS.length) {
+    if (!filled.length && paste.value.includes('simple-reader:')) say('That code is not complete. Copy it again on the other device.', true);
+    else if (filled.length === FIELDS.length) {
       paste.value = ''; // the keys do not stay in sight
       void connect();
     } else if (filled.length) say(`Filled in: ${filled.map(([, label]) => label.toLowerCase()).join('; ')}.`);
@@ -75,6 +76,7 @@ export function openCloudSetup(host: HTMLElement, current: R2Config, onDone: () 
     say('Checking the bucket...');
     try {
       await checkBucket(cfg);
+      if (!dlg.open) return; // closed meanwhile: they changed their mind
       saveR2(cfg);
       onDone();
       dlg.close();

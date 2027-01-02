@@ -12,6 +12,12 @@ describe('the offline English dictionary, as shipped', () => {
     ['walked', 'caminar', 'walk'],
     ['children', 'niño', 'child'],
     ['went', 'ir', 'go'],
+    ['harbour', 'puerto', 'harbor'],
+    ['colours', 'color', 'color'],
+    ['grey', 'gris', 'gray'],
+    ['theatre', 'teatro', 'theater'],
+    ['realised', 'percatarse', 'realize'],
+    ['travelling', 'viajar', undefined],
   ])('%s', async (word, es, base) => {
     const hit = findEnglish(await dict, word);
     expect([hit?.translation, ...(hit?.definitions ?? [])].join(' ')).toContain(es);
