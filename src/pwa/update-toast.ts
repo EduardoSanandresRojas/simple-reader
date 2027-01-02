@@ -31,6 +31,7 @@ export function showReleaseToast(version: string, action: ReleaseAction): void {
     if (action.busy) message.textContent = action.busy;
     try {
       await action.run();
+      go.disabled = false; // a download can be asked for again; an install has closed the app by now
     } catch {
       message.textContent = available;
       go.disabled = false;

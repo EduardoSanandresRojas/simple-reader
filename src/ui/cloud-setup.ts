@@ -55,7 +55,7 @@ export function openCloudSetup(host: HTMLElement, current: R2Config, onDone: () 
     provider = p;
     radios.forEach((r, i) => (r.checked = PROVIDERS[i] === p));
     steps.replaceChildren(
-      h('li', {}, p.steps[0]!, h('br'), h('button', { class: 'btn small', type: 'button', onclick: () => openExternal(p.url) }, `Open ${p.name}`)),
+      h('li', {}, p.steps[0]!, h('br'), h('button', { class: 'btn small', type: 'button', onclick: () => openExternal(p.url).catch(() => toast(`Couldn't open ${p.url}`, 'error')) }, `Open ${p.name}`)),
       ...p.steps.slice(1).map((s) => h('li', {}, s)),
       p.cors ? h('li', {}, p.cors, h('br'), copyRule()) : '');
   }

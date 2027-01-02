@@ -30,7 +30,7 @@ It runs in the browser as an installable, offline-capable PWA, and as a Windows 
 - [Platforms](#platforms)
 - [Getting started](#getting-started)
 - [Usage](#usage)
-- [Optional cloud sync (Cloudflare R2)](#optional-cloud-sync-cloudflare-r2)
+- [Optional cloud backup](#optional-cloud-backup)
 - [Word lookup](#word-lookup)
 - [Architecture](#architecture)
 - [Security and privacy](#security-and-privacy)
@@ -51,14 +51,15 @@ It runs in the browser as an installable, offline-capable PWA, and as a Windows 
 
 **Reading**
 - EPUB (rendered with foliate-js), PDF (PDF.js) and CBZ/CBR comics. The container of a comic is detected from the file's bytes, and the RAR decoder loads only when a RAR is opened.
-- Paginated reading with light, dark and sepia themes, adjustable font size, and one or two pages on wide windows.
+- Paginated reading with light, dark and sepia themes, adjustable font size, and one or two pages on wide windows. For EPUB also the typeface, line spacing, margins, and a scrolling mode that shows a chapter as one long page.
 - Vertical and right-to-left EPUBs keep their direction. Page-turn keys follow the book; Settings > Text direction can force horizontal.
-- Comics read right to left by default, in one or two pages, with zoom and a vertical (webtoon) mode.
+- Comics read right to left by default, in one or two pages, with zoom and a vertical (webtoon) mode. With a `.mokuro` file their text can be looked up.
 - In-book search with `Ctrl+F` for EPUB and PDF.
 
 **Language learning**
-- Select a word or phrase to see its definition and Spanish translation.
-- Japanese: whole-word selection through a morphological analyser, hiragana reading, romaji, and a furigana-over-kanji mode. Definitions come from a bundled, trimmed JMdict.
+- Select a word or phrase to see its definition and Spanish translation. Single English words also work offline, from a bundled dictionary.
+- Japanese: whole-word selection through a morphological analyser, hiragana reading, romaji, and a furigana-over-kanji mode. Definitions come from a bundled, trimmed JMdict, with the other entries of the same spelling.
+- Save a looked-up word with its sentence. Saved words are underlined wherever they appear, in any form, and export to Anki.
 
 **Library**
 - Search by title, author, series or category (accent-insensitive and safe for Japanese), plus search inside the text of every book.
@@ -69,8 +70,8 @@ It runs in the browser as an installable, offline-capable PWA, and as a Windows 
 - Four highlight colours, notes and bookmarks on EPUB and PDF, a side panel to browse them, and Markdown export.
 
 **Sync and offline**
-- Optional backup and sync to your own Cloudflare R2 bucket. Nothing is ever deleted; the newest reading position wins and highlights merge one by one.
-- With a bucket configured, opening and leaving a book syncs its position and notes automatically.
+- Optional backup and sync to storage you own: Cloudflare R2, Tigris, Storj, Backblaze B2 or Amazon S3. Nothing is ever deleted; the newest reading position wins, and highlights and saved words merge one by one.
+- With a bucket configured, opening and leaving a book syncs its position, its notes and the saved words automatically.
 - Books that exist only in the bucket can be listed and downloaded on demand.
 - Works offline once installed.
 
@@ -107,7 +108,7 @@ Android additionally needs JDK 17, the Android SDK (platform 36, build-tools 35)
 
 ## Usage
 
-Open a book from the library screen with the file picker or by dragging a file in. Theme, font size, page layout and furigana mode are in Settings. The bookmark button and the annotations panel are in the reader's top bar, and the magnifier (or `Ctrl+F`) searches the whole book.
+Open a book from the library screen with the file picker or by dragging a file in. Theme, text, page layout and furigana mode are in Settings. The bookmark button and the annotations panel are in the reader's top bar, and the magnifier (or `Ctrl+F`) searches the whole book.
 
 | Action | Keys |
 |---|---|
@@ -118,35 +119,39 @@ Open a book from the library screen with the file picker or by dragging a file i
 
 In vertical books the keys and edges follow the book, so the left edge goes forward. In Japanese text a click selects the whole word and furigana readings are never part of a selection; dragging still selects any phrase.
 
-## Optional cloud sync (Cloudflare R2)
+## Optional cloud backup
 
-Sync copies books, metadata, reading progress, notes and settings to a bucket you own. R2's free tier is enough for a personal library.
+The backup copies books, metadata, reading progress, notes, saved words and settings to a bucket you own.
 
-1. In the Cloudflare dashboard open **R2**, create a bucket (for example `simple-reader`) and note your **Account ID**.
-2. Create an **API token** (R2 > Manage API tokens) with **Object Read & Write** on that bucket. Keep the Access Key ID and Secret Access Key.
-3. Add a **CORS rule** to the bucket (Settings > CORS policy), replacing the origin with the address where you run the app (`https://eduardosanandresrojas.github.io` for the hosted version). The rule is generated by `describeCors()` in `src/sync/r2.ts`, and network errors in the app repeat it.
+1. Open **Settings > Set up cloud backup** and pick a service. Each one shows its steps, with a link to its dashboard and a button that copies the CORS rule where one is needed.
+2. Paste what the dashboard shows after creating the keys. The app recognises the endpoint, the bucket and the keys, checks that it can list, write and read, and only then saves them.
+3. Press **Back up now** to upload, or **Restore** on another device to bring everything over.
 
-   ```json
-   [
-     {
-       "AllowedOrigins": ["http://localhost:5173"],
-       "AllowedMethods": ["GET", "PUT", "HEAD"],
-       "AllowedHeaders": ["*"],
-       "ExposeHeaders": ["ETag"],
-       "MaxAgeSeconds": 3600
-     }
-   ]
-   ```
-4. In the app, open **Settings** and enter the account ID, bucket name, access key ID and secret access key.
-5. Press **Back up now** to upload, or **Restore** on another device to bring everything over.
+To add another device, press **Set up another device** and paste the copied code there. The code holds your keys: whoever has it can read and change the bucket.
 
-Neither button deletes anything on either side. Your keys are stored in your browser only and are used solely to sign requests to Cloudflare.
+| Service | Cost (January 2027) | Notes |
+|---|---|---|
+| [Cloudflare R2](https://developers.cloudflare.com/r2/) | 10 GB free | Asks for a card |
+| [Tigris](https://www.tigrisdata.com/docs/) | 5 GB free | No card |
+| [Storj](https://storj.dev/dcs) | Paid, with a free trial | Needs no CORS rule |
+| [Backblaze B2](https://www.backblaze.com/docs/cloud-storage-enable-cors-with-the-s3-compatible-api) | 10 GB free | The CORS rule goes in through a command-line tool |
+| [Amazon S3](https://aws.amazon.com/s3/) | Paid by use | |
+
+Neither button deletes anything on either side. Your keys are stored in your browser only and are used solely to sign requests to that service. A new service goes in `src/sync/providers.ts` and in the Content-Security-Policy of `index.html`.
 
 ## Word lookup
 
 Japanese text is analysed in the browser with [kuromoji](https://github.com/takuyaa/kuromoji.js) and [kuroshiro](https://github.com/hexenq/kuroshiro). The dictionary is large, so it is downloaded the first time you look up Japanese and cached afterwards. Reading and romaji then work offline.
 
-Translations and definitions come from public services called straight from your browser, in this order: Chrome's built-in Translator when its model is installed, Google Translate's unofficial `translate.googleapis.com` endpoint, MyMemory, and es.wiktionary for Spanish definitions. Only the selected text is sent. The Google endpoint is not an official API and may change or be rate limited. To check that the providers still respond, run `LIVE=1 npx vitest run src/lookup`.
+Translations and definitions come from public services called straight from your browser, in this order: Chrome's built-in Translator when its model is installed, Google Translate's unofficial `translate.googleapis.com` endpoint, MyMemory, and es.wiktionary for Spanish definitions. Only the selected text is sent. Without a connection, single English words are answered from a bundled dictionary, downloaded with the first English lookup. The Google endpoint is not an official API and may change or be rate limited. To check that the providers still respond, run `LIVE=1 npx vitest run src/lookup`.
+
+### Saved words and Anki
+
+The star in the popup saves the word in its dictionary form with its sentence and book. **Words**, in the library, lists them and exports a text file; in Anki, import it with File > Import. Importing it again updates the cards instead of repeating them.
+
+### Comics with text
+
+[mokuro](https://github.com/kha-white/mokuro) reads the speech bubbles of a manga into a `.mokuro` file. Add it together with the comic of the same name, or keep it inside the archive; then point at a bubble to read its text and click a word to look it up.
 
 ## Architecture
 
@@ -158,8 +163,8 @@ Translations and definitions come from public services called straight from your
 
 ## Security and privacy
 
-- Books and notes stay on your device unless you configure R2.
-- The page sets a Content-Security-Policy so scripts inside a book cannot run in the app's origin. Network access is limited to the lookup services, GitHub's release API and Cloudflare R2.
+- Books and notes stay on your device unless you set up a cloud backup.
+- The page sets a Content-Security-Policy so scripts inside a book cannot run in the app's origin. Network access is limited to the lookup services, GitHub's release API and the storage services on offer.
 - The desktop updater accepts only installers signed with the project's key, and Android only installs an APK signed with the same key.
 - The native app can read only the book files the operating system handed to it.
 
@@ -178,7 +183,7 @@ Tests avoid mocks: domain rules are pure functions tested with real data, the sy
 
 Issues and pull requests are welcome. Open an issue first for anything large so the approach can be agreed. Before sending a pull request, run `npm run typecheck`, `npm test` and, after a build, `npm run budget`.
 
-Out of scope on purpose: local API, CLI, plugins, TTS, OCR, OPDS, and additional sync backends.
+Out of scope on purpose: local API, CLI, plugins, TTS, OCR, OPDS, and sync services without an S3-compatible API.
 
 ## Acknowledgements
 
@@ -188,6 +193,7 @@ Out of scope on purpose: local API, CLI, plugins, TTS, OCR, OPDS, and additional
 - [node-unrar-js](https://github.com/YuJianrong/node-unrar.js) decodes RAR comics.
 - [aws4fetch](https://github.com/mhart/aws4fetch) signs S3 requests.
 - [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) © the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used under [CC BY-SA 4.0](https://www.edrdg.org/edrdg/licence.html), converted with [jmdict-simplified](https://github.com/scriptin/jmdict-simplified).
+- [WikDict](https://www.wikdict.com) English-Spanish dictionary, made from Wiktionary, used under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and trimmed; irregular forms from [WordNet](https://wordnet.princeton.edu). Full notices in `public/dict/NOTICE.txt`.
 - [Wiktionary](https://es.wiktionary.org) definitions, CC BY-SA, fetched at lookup time.
 - Translations through Google Translate (unofficial endpoint), MyMemory and the Chrome built-in Translator when available.
 

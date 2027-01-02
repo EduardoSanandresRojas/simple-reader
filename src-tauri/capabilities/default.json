@@ -12,7 +12,12 @@
       "allow": [
         {
           "url": "https://github.com/EduardoSanandresRojas/simple-reader/**"
-        }
+        },
+        { "url": "https://dash.cloudflare.com/**" },
+        { "url": "https://console.storage.dev/**" },
+        { "url": "https://storj.io/**" },
+        { "url": "https://secure.backblaze.com/**" },
+        { "url": "https://console.aws.amazon.com/**" }
       ]
     }
   ]

@@ -162,7 +162,7 @@ async (page, ctx = {}) => {
 
   await step('the switch in Settings turns it off, and a book then opens without touching the bucket', async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const box = page.getByLabel('Sync reading position and notes automatically');
+    const box = page.getByLabel('Sync position, notes and saved words when you open and leave a book');
     ok(await box.isChecked(), 'on by default once a bucket is set up');
     await box.uncheck();
     ok((await page.evaluate(() => localStorage.getItem('sr.autosync'))) === 'off', 'the choice was not kept');

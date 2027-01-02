@@ -26,12 +26,12 @@ export const PROVIDERS: Provider[] = [
     cors: 'In the bucket, open Settings, CORS Policy, and paste the rule.',
   },
   {
-    id: 'tigris', name: 'Tigris', cost: '5 GB free, no card.', url: 'https://console.storage.dev', endpoint: 'https://t3.storage.dev',
+    id: 'tigris', name: 'Tigris', cost: '5 GB free, no card.', url: 'https://console.storage.dev/', endpoint: 'https://t3.storage.dev',
     steps: ['Create a bucket.', 'Open Access Keys and create one with the Editor role for that bucket. Copy both keys.'],
     cors: "In the bucket's settings, add a CORS rule with the values of this one.",
   },
   {
-    id: 'storj', name: 'Storj', cost: 'Paid, with a free trial. The shortest setup.', url: 'https://storj.io', endpoint: 'https://gateway.storjshare.io',
+    id: 'storj', name: 'Storj', cost: 'Paid, with a free trial. The shortest setup.', url: 'https://storj.io/', endpoint: 'https://gateway.storjshare.io',
     steps: ['Create a bucket.', 'Open Access Keys, New Access Key, S3 Credentials, with every permission for that bucket. Copy both keys.'],
   },
   {
