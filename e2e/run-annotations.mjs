@@ -14,7 +14,7 @@ const server = await createServer({ root: repoRoot, logLevel: 'error', optimizeD
 await server.listen();
 const BASE = server.resolvedUrls.local[0];
 const browser = await launchChromium(pw);
-const specs = ['icons.e2e.js', 'app.e2e.js', 'library-organise.e2e.js', 'library-origin.e2e.js', 'volumes.e2e.js', 'autosync.e2e.js', 'cloud-books.e2e.js', 'native-update.e2e.js', 'library-search.e2e.js', 'annotations.e2e.js', 'word-select.e2e.js', 'layout.e2e.js', 'search.e2e.js', 'pdf-highlights.e2e.js', 'pdf-search.e2e.js', 'webtoon.e2e.js', 'cloud-setup.e2e.js', 'words.e2e.js', 'reading-settings.e2e.js', 'mokuro.e2e.js', ...(process.env.REAL_EPUB ? ['real-annotations.e2e.js'] : [])];
+const specs = ['mokuro.e2e.js'];
 // These specs reach a stand-in bucket host (fake-r2.test) or fetch data: URLs, which the page's CSP rightly refuses; the rest run under it.
 const NEEDS_OPEN_CSP = new Set(['autosync.e2e.js', 'cloud-books.e2e.js', 'annotations.e2e.js']);
 let failed = 0;

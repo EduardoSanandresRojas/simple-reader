@@ -77,6 +77,9 @@ async (page, env = {}) => {
       return { x: q.x + q.width / 2, y: q.y + q.height / 2 };
     });
     await page.mouse.click(at.x, at.y);
+    await sleep(15000);
+    const d = await page.evaluate((at) => { const c = document.caretPositionFromPoint(at.x, at.y); const p = document.querySelector('.sr-ocr'); return JSON.stringify({ at, caret: [c?.offsetNode?.nodeName, c?.offsetNode?.textContent?.slice(0, 30), c?.offset], top: document.elementsFromPoint(at.x, at.y).slice(0, 4).map((e) => e.className || e.tagName), sel: String(getSelection()), popup: document.querySelector('.popup')?.outerHTML.slice(0, 400), box: p.getBoundingClientRect(), fs: getComputedStyle(p).fontSize, lh: getComputedStyle(p).lineHeight, spans: [...p.children].map((s) => s.getBoundingClientRect()), chars: [0, 1, 2, 3].map((i) => { const r = document.createRange(); r.setStart(p.firstChild.firstChild, i); r.setEnd(p.firstChild.firstChild, i + 1); return r.getBoundingClientRect(); }) }); }, at);
+    console.log('DIAG', d);
     await until(async () => (await page.locator('.popup:not([hidden]) .pop-word').textContent().catch(() => '')).trim() === '猫', 'the popup for 猫', 60000);
   }
 
