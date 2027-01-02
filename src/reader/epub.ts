@@ -67,6 +67,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
   let place: string | undefined; // the start of the page the user last went to, whatever re-laid it out since
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing = opts.settings.writing;
+  let reloads = 0; // writing changes whose section is not shown again yet
   // Page turns, jumps and the re-load after a writing change run one after another: foliate loses its place
   // when a turn starts while a section is still loading.
   let queue: Promise<unknown> = Promise.resolve();
@@ -195,11 +196,12 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
     return serial(() => {
       beforeLoad();
       return place ? view.renderer.goTo({ ...place, reload: true }) : Promise.resolve();
-    }).then(() => undefined, () => undefined);
+    }).then(() => undefined, () => undefined).finally(() => reloads--);
   }
   view.addEventListener('relocate', ({ detail: d }: CustomEvent) => {
-    current = { cfi: d.cfi, range: d.range, label: d.tocItem?.label };
     const reflow = d.reason === 'anchor';
+    if (reflow && reloads) return; // laid out the new way but not back at its place yet: not where the reader is
+    current = { cfi: d.cfi, range: d.range, label: d.tocItem?.label };
     if (!reflow) place = collapse(d.cfi);
     relocates.emit({ location: d.cfi, fraction: d.fraction, label: d.tocItem?.label, reflow });
   });
@@ -223,6 +225,7 @@ export async function openEpub(blob: Blob, container: HTMLElement, opts: OpenBoo
     setSettings(s) {
       // Taken before restyling: new writing-mode CSS re-flows the page, and foliate then reports its start instead.
       const place = s.writing === writing ? undefined : placeOnScreen();
+      if (s.writing !== writing) reloads++;
       view.renderer.setStyles(epubCss(s));
       settings = s;
       setHighlightStyle(view, s);
