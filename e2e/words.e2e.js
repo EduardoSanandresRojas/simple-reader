@@ -63,7 +63,7 @@ async (page, env = {}) => {
   }
   const star = (name) => page.locator('.popup').getByRole('button', { name });
 
-  await page.route(/googleapis|mymemory|wiktionary/, (r) => r.abort());
+  await page.route(/googleapis\.com|mymemory\.translated|wiktionary\.org/, (r) => r.abort());
   await page.setViewportSize({ width: 1280, height: 800 });
   await resetApp();
   await page.setInputFiles('input[type=file]', [FIX + 'book-en.epub', FIX + 'book-ja.epub']);
@@ -83,7 +83,7 @@ async (page, env = {}) => {
   });
 
   await step('a Japanese word shows its other entries and is saved in its dictionary form', async () => {
-    await openBook('');
+    await openBook('吾輩');
     const word = await until(async () => {
       for (const f of frames()) {
         const t = await f.evaluate(() => document.body.textContent).catch(() => '');

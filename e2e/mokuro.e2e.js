@@ -80,7 +80,7 @@ async (page, env = {}) => {
     await until(async () => (await page.locator('.popup:not([hidden]) .pop-word').textContent().catch(() => '')).trim() === '猫', 'the popup for 猫', 60000);
   }
 
-  await page.route(/googleapis|mymemory|wiktionary/, (r) => r.abort());
+  await page.route(/googleapis\.com|mymemory\.translated|wiktionary\.org/, (r) => r.abort());
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await step('a .mokuro added with its comic gives the page its text, in place', async () => {
