@@ -88,7 +88,7 @@ async function selectWord(word) {
   await ev(() => sr.waitFor(() => session.selects.length > 0, 'a TextSelection'));
   return { sel: await ev(() => session.selects.at(-1)), click: { x: r.x + r.width / 2, y: r.y + r.height / 2 } };
 }
-const THEME = (theme, fontSize = 100, layout = 'auto') => ({ theme, fontSize, furigana: 'off', layout, rtl: true, writing: 'book' });
+const THEME = (theme, fontSize = 100, layout = 'auto') => ({ theme, fontSize, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout, rtl: true, writing: 'book' });
 
 // ---- Storage contract on the real OPFS ----------------------------------------------------------------------
 const contractNames = await (async () => {
@@ -992,7 +992,7 @@ await test('wasm: opening a RAR downloads the unrar wasm exactly once, and turni
 });
 
 // ---- Text direction: a vertical Japanese EPUB, the 'writing' setting and rtl() ------------------------------------
-const WRITING = (writing, theme = 'light') => ({ theme, fontSize: 100, furigana: 'off', layout: 'auto', rtl: true, writing });
+const WRITING = (writing, theme = 'light') => ({ theme, fontSize: 100, furigana: 'off', font: 'book', lineHeight: 0, margins: 'normal', scrolled: false, layout: 'auto', rtl: true, writing });
 const writingModeOfSection = () => ev(() => getComputedStyle(session.docs.at(-1).body).writingMode);
 const rtlNow = () => ev(() => session.handle.rtl());
 /** Changes the setting and waits until the section is re-loaded in that direction (the reload is asynchronous). */
