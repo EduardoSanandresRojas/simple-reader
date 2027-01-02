@@ -11,10 +11,10 @@
   --text: #17181c;
   --muted: #5f6066;
   --line: rgba(23, 24, 28, 0.14);
-  /* Ink does the work (buttons, links, focus). The marker yellow of the app icon only marks: matches, favorites, bookmarks. */
+  /* Ink does the work (buttons, links, focus). The green of the app icon only marks: matches, favorites, bookmarks. */
   --accent: #17181c;
   --on-accent: #ffffff;
-  --mark: #ffcf24;
+  --mark: #35c27a;
   --on-mark: #17181c;
   --danger: #c0372b;
   --on-danger: #ffffff;
@@ -31,7 +31,7 @@
   --text: #ededf0;
   --muted: #a3a3ad;
   --line: rgba(255, 255, 255, 0.12);
-  --accent: #ffcf24;
+  --accent: #35c27a;
   --on-accent: #17181c;
   --danger: #ff9488;
   --on-danger: #2b0d09;
@@ -48,7 +48,7 @@
   --line: rgba(64, 48, 31, 0.16);
   --accent: #5a3a1c;
   --on-accent: #fff8e8;
-  --mark: #f4c04a;
+  --mark: #8cc896;
   --on-mark: #40301f;
   --danger: #a7311f;
 }
